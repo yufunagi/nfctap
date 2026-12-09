@@ -1,0 +1,35 @@
+[package]
+name = "proxcard-pcsc"
+description = "Cross-platform PC/SC transport, ATR dispatch, transparent session handling, and sync/async card watcher for proxcard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/proxcard-pcsc"
+readme = "../../README.md"
+keywords.workspace = true
+categories = ["hardware-support", "os"]
+
+[features]
+default = ["tokio"]
+tokio = ["dep:tokio", "dep:futures-core"]
+tracing = ["dep:tracing"]
+
+[dependencies]
+proxcard-core = { workspace = true, features = ["std"] }
+pcsc.workspace = true
+thiserror = { workspace = true, features = ["std"] }
+getrandom.workspace = true
+tokio = { workspace = true, features = ["sync"], optional = true }
+futures-core = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+pcsc-sys = "1"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+[package.metadata.docs.rs]
+all-features = true

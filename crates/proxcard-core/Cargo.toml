@@ -1,0 +1,23 @@
+[package]
+name = "proxcard-core"
+description = "Pure Rust #![no_std] protocol library for JIS X 6319-4:2026 (Type F), ISO/IEC 7816-4, and PC/SC Type A memory cards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/proxcard-core"
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["alloc"]
+alloc = []
+std = ["alloc", "thiserror/std"]
+
+[dependencies]
+thiserror.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

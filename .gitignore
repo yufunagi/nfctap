@@ -1,0 +1,8 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Temporary logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db

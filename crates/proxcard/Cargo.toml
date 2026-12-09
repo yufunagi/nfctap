@@ -1,0 +1,28 @@
+[package]
+name = "proxcard"
+description = "High-level cross-platform NFC library for JIS X 6319-4:2026 (Type F), ISO/IEC 7816-4, and Type A memory cards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/proxcard"
+readme = "../../README.md"
+keywords.workspace = true
+categories = ["hardware-support", "os"]
+
+[features]
+default = ["tokio"]
+tokio = ["proxcard-pcsc/tokio"]
+tracing = ["proxcard-pcsc/tracing"]
+
+[dependencies]
+proxcard-core = { workspace = true, features = ["std"] }
+proxcard-pcsc = { workspace = true, default-features = false }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+ctrlc.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

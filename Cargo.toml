@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/proxcard-core",
+    "crates/proxcard-pcsc",
+    "crates/proxcard",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/yufunagi/proxcard"
+keywords = ["nfc", "felica", "jis-x-6319-4", "iso7816", "pcsc"]
+categories = ["hardware-support", "no-std", "encoding"]
+
+[workspace.dependencies]
+proxcard-core = { path = "crates/proxcard-core", version = "0.1.0" }
+proxcard-pcsc = { path = "crates/proxcard-pcsc", version = "0.1.0", default-features = false }
+thiserror = { version = "2", default-features = false }
+pcsc = "2"
+getrandom = "0.3"
+tokio = { version = "1", default-features = false }
+futures-core = { version = "0.3", default-features = false }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+ctrlc = "3"

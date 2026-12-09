@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  check:
+    name: Test / Clippy / Doc (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install libpcsclite-dev (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpcsclite-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace tests (all features)
+        run: cargo test --workspace --all-features
+
+      - name: Clippy (all targets, all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Clippy (proxcard-core no_std / no-default-features)
+        run: cargo clippy -p proxcard-core --no-default-features -- -D warnings
+
+      - name: Clippy (proxcard-pcsc no-default-features)
+        run: cargo clippy -p proxcard-pcsc --no-default-features -- -D warnings
+
+      - name: Clippy (proxcard no-default-features)
+        run: cargo clippy -p proxcard --no-default-features -- -D warnings
+
+      - name: Build rustdoc without warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --all-features --no-deps
+
+      - name: Verify crate packaging lists (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo package -p proxcard-core --list --allow-dirty
+          cargo package -p proxcard-pcsc --list --allow-dirty
+          cargo package -p proxcard --list --allow-dirty
+
+  msrv:
+    name: MSRV Check (Rust 1.85.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libpcsclite-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpcsclite-dev
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --all-features
+      - run: cargo check -p proxcard-core --no-default-features
