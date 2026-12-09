@@ -28,8 +28,11 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 ## 対応リーダー
 
 - **実機検証済み**: Sony FeliCa Port/PaSoRi 4.0（**RC-S300**）— Windows および Linux（`pcscd` / `libccid`）
-- **標準 PC/SC Part 3 / CCID 準拠リーダー**: PC/SC 2.01 Transparent Session（`FF C2`）対応リーダー（ACS ACR1252U、Identiv uTrust 3700 F 等）
-- **フォールバック対応**: `FF C2` 非対応リーダーでは ACS ACR122U / PN532 疑似 APDU（`FF 00 00 00 ... D4 42`）および Sony PaSoRi 透過 APDU（`FF FE`）へ自動フォールバック
+- **仮想リーダー E2E 検証済み（`vsmartcard-vpcd`）**:
+  - ACS ACR122U / PN532 疑似 APDU（`FF 00 ... D4 42`）自動フォールバックによる Type F（FeliCa）通信
+  - 標準 PC/SC Part 3 ストレージカード読み出し（Type A メモリ: NTAG / MIFARE Ultralight）
+  - ISO/IEC 7816-4 Type 4 NDEF Tag 読み出し
+- **その他の PC/SC リーダー**: PC/SC 2.01 Transparent Session（`FF C2`）準拠の CCID リーダー（ACS ACR1252U、Identiv uTrust 3700 F 等）、および `FF C2` 非対応時の Sony PaSoRi 透過 APDU（`FF FE`）フォールバックに対応しています。
 
 ## クレート構成
 
@@ -162,6 +165,8 @@ cargo test --workspace --all-features
 ```bash
 cargo test -- --ignored --nocapture --test-threads=1
 ```
+
+Linux 環境では、`vsmartcard-vpcd`（Virtual Smart Card Reader）を導入して `pcscd` に仮想カードを接続することで、物理リーダーなしでも PC/SC 経由の E2E 動作確認を行えます。
 
 ## ロードマップ
 
