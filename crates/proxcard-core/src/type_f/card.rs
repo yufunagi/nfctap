@@ -13,16 +13,17 @@ use crate::error::CoreError;
 use super::commands::{
     decode_attr_response, decode_authentication1_response, decode_authentication2_response,
     decode_extended_response, decode_hlt_response, decode_read_response, decode_req_response,
-    decode_request_response, decode_request_service_response, decode_secure_read_plaintext,
+    decode_request_response, decode_request_service_response, decode_request_system_code_response,
+    decode_search_service_code_response, decode_secure_read_plaintext,
     decode_secure_response_frame, decode_secure_write_plaintext, decode_tne_activation_response,
     decode_tne_capability_response, decode_tne_nonce_exchange_response,
     decode_tne_timing_exchange_response, decode_vendor_response, decode_write_response,
     decode_wup_response, encode_attr, encode_authentication1, encode_authentication2,
     encode_extended_command, encode_hlt, encode_read, encode_req, encode_request_response,
-    encode_request_service, encode_secure_command_frame, encode_secure_read_plaintext,
-    encode_secure_write_plaintext, encode_tne_activation, encode_tne_capability,
-    encode_tne_nonce_exchange, encode_tne_timing_exchange, encode_vendor_command, encode_write,
-    encode_wup,
+    encode_request_service, encode_request_system_code, encode_search_service_code,
+    encode_secure_command_frame, encode_secure_read_plaintext, encode_secure_write_plaintext,
+    encode_tne_activation, encode_tne_capability, encode_tne_nonce_exchange,
+    encode_tne_timing_exchange, encode_vendor_command, encode_write, encode_wup,
 };
 use super::crypto::{Aes128Auth, Auth2Info, AuthScheme, CipherProvider, LegacyAuth};
 use super::frame::MAX_INFO_FIELD_LEN;
@@ -30,7 +31,8 @@ use super::timing::CommandTiming;
 use super::types::{
     AccessMode, AttrParams, AttrResponseHeader, BlockElement, CashbackBlock, DecrementBlock,
     FileId, PiccId, PiccMode, PollResponse, PurseBlock, RequestCode, ResponseTimeDescriptor,
-    ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability, TneResult, WakeupResponse,
+    SearchServiceEntry, ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability, TneResult,
+    WakeupResponse,
 };
 
 /// `TypeFCard::read_blocks` が 1 回の `Read` コマンドで読み出すデフォルトの安全なブロック数上限。
@@ -260,6 +262,59 @@ impl<T: TypeFTransport> TypeFCard<T> {
         let len = encode_request_response(picc_id, &mut buf)?;
         let rsp = self.send(&buf[..len], CommandTiming::RequestResponse)?;
         Ok(decode_request_response(&rsp, Some(picc_id))?)
+    }
+
+    /// `Search Service Code` コマンド（`0x0A`）で指定インデックスのエリア／サービスコードを取得する。
+    ///
+    /// カードが終端（`0xFFFF`）を返した場合は `Ok(None)` を返します。
+    ///
+    /// # Errors
+    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
+    /// - レスポンス形式不正またはトランスポートエラー時
+    pub fn search_service_code(
+        &mut self,
+        index: u16,
+    ) -> Result<Option<SearchServiceEntry>, TypeFError<T::Error>> {
+        let picc_id = self.require_picc_id()?;
+        let mut buf = [0u8; 16];
+        let len = encode_search_service_code(picc_id, index, &mut buf)?;
+        let rsp = self.send(&buf[..len], CommandTiming::RequestService { file_count: 1 })?;
+        Ok(decode_search_service_code_response(&rsp, Some(picc_id))?)
+    }
+
+    /// `Search Service Code`（`0x0A`）をインデックス `0` から終端（`0xFFFF`）まで繰り返し実行し、
+    /// カード内の全エリア・サービスコードを列挙する。
+    ///
+    /// 無限ループ防止のため最大 1024 エントリで打ち切ります。
+    ///
+    /// # Errors
+    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
+    /// - 通信途中でトランスポートエラーまたは不正レスポンスが発生した場合
+    pub fn list_services(&mut self) -> Result<Vec<SearchServiceEntry>, TypeFError<T::Error>> {
+        const MAX_ENTRIES: u16 = 1024;
+        let mut entries = Vec::new();
+        for index in 0..MAX_ENTRIES {
+            match self.search_service_code(index)? {
+                Some(entry) => entries.push(entry),
+                None => break,
+            }
+        }
+        Ok(entries)
+    }
+
+    /// `Request System Code` コマンド（`0x0C`）でカード内の全システムコード一覧を取得する。
+    ///
+    /// # Errors
+    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
+    /// - カードが `0x0C` 非対応またはトランスポートエラー時
+    pub fn request_system_codes(&mut self) -> Result<Vec<SystemCode>, TypeFError<T::Error>> {
+        let picc_id = self.require_picc_id()?;
+        let mut buf = [0u8; 16];
+        let len = encode_request_system_code(picc_id, &mut buf)?;
+        let rsp = self.send(&buf[..len], CommandTiming::RequestResponse)?;
+        let mut out = [SystemCode(0); 32];
+        let count = decode_request_system_code_response(&rsp, Some(picc_id), &mut out)?;
+        Ok(out[..count].to_vec())
     }
 
     // ------------------------------------------------------------------------

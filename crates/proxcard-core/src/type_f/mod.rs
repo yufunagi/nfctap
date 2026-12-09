@@ -28,6 +28,7 @@ pub use timing::{
 pub use types::{
     AccessControl, AccessMode, AttrBitRate, AttrParams, AttrResponseHeader, BlockElement,
     CashbackBlock, DecrementBlock, EdcMode, FileId, FrameSizeCode, PiccId, PiccMode, PollResponse,
-    ProtocolCapability, PurseBlock, RequestCode, RequestData, ResponseTimeDescriptor, ServiceCode,
-    SystemCode, TimeSlot, TneActivation, TneCapability, TneResult, WakeupResponse,
+    ProtocolCapability, PurseBlock, RequestCode, RequestData, ResponseTimeDescriptor,
+    SearchServiceEntry, ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability, TneResult,
+    WakeupResponse,
 };

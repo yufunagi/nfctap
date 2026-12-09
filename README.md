@@ -7,23 +7,27 @@
 
 [日本語版 README](./README.ja.md)
 
-Rust library for NFC and contactless smart cards over PC/SC, covering JIS X 6319-4:2026 (Type F / FeliCa), ISO/IEC 7816-4 (Type A / Type B), and PC/SC Type A memory tags (NTAG / MIFARE).
+Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 7816-4 (Type A / Type B), PC/SC Type A memory tags (NTAG / MIFARE), and JIS X 6319-4:2026 (Type F / FeliCa).
 
 ## Scope
 
-- JIS X 6319-4:2026 (Type F)
+- PC/SC Part 3 ATR classification (`Card::TypeAMemory`, `Card::Iso7816`, `Card::TypeF`)
+- Blocking (`Watcher`) and `tokio` async (`AsyncWatcher` / `futures_core::Stream`) multi-reader event monitoring
+- PC/SC Part 3 Type A memory tags (NTAG213 / 215 / 216, MIFARE Ultralight / Classic): `FF CA` (UID/ATS), `FF B0` (read), `FF D6` (write), `FF 82` (load key), `FF 86` (authenticate)
+- ISO/IEC 7816-4 (Type A / Type B): `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange with automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining
+- JIS X 6319-4:2026 (Type F / FeliCa):
   - Polling and control: `REQ`, `WUP`, `HLT`, `ATTR`
-  - Service and mode queries: `RequestService`, `RequestResponse`
-  - Plaintext read/write (`read`, `read_blocks` with automatic chunking, `write`), purse operations (`read_purse`, `decrement`, `cashback`)
+  - Discovery and mode queries: `RequestService`, `RequestResponse`, `SearchServiceCode` (`0x0A`), `RequestSystemCode` (`0x0C`)
+  - Plaintext read/write (`read`, `read_blocks` with automatic chunking, `write`) and purse operations (`read_purse`, `decrement`, `cashback`)
   - Mutual authentication and encrypted channel via external `CipherProvider` trait (legacy Mode 2 and AES-128 Mode 2 New)
   - Annex G proximity verification (TNE), using the fixed 65,535 µs timeout for `TNE_NonceExchange`
   - 2-byte / 3-byte little-endian block element encoding, response timeout calculation from the Response Time Descriptor, and Status Flag 1/2 error types
-- ISO/IEC 7816-4 (Type A / Type B)
-  - `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange
-  - Automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining
-- PC/SC Part 3 Type A memory tags (`FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`)
-- PC/SC Part 3 ATR classification (`Card::TypeF`, `Card::Iso7816`, `Card::TypeAMemory`)
-- Blocking (`Watcher`) and `tokio` async (`AsyncWatcher` / `futures_core::Stream`) multi-reader event monitoring
+
+## Supported Readers
+
+- **Tested on hardware**: Sony FeliCa Port/PaSoRi 4.0 (**RC-S300**) on Windows and Linux (`pcscd` / `libccid`)
+- **Standard PC/SC Part 3 / CCID readers**: Any reader supporting PC/SC 2.01 Transparent Session (`FF C2`), such as ACS ACR1252U, Identiv uTrust 3700 F, and compatible CCID readers
+- **Legacy reader fallbacks**: Automatic fallback to ACS ACR122U / PN532 pseudo-APDU (`FF 00 00 00 ... D4 42`) and Sony PaSoRi passthrough APDU (`FF FE`) when `FF C2` is rejected
 
 ## Workspace Crates
 
@@ -41,36 +45,27 @@ proxcard = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
+### Detecting cards and reading a Type A memory tag (NTAG / MIFARE Ultralight)
+
 ```rust,no_run
 use proxcard::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<(), proxcard::Error> {
-    let options = WatcherOptions::new().with_card_options(
-        CardOptions::new()
-            .with_share_mode(ShareMode::Exclusive)
-            .with_type_f_transport(TypeFTransportMode::Auto),
-    );
-    let mut watcher = AsyncWatcher::with_options(options)?;
+    let mut watcher = AsyncWatcher::start()?;
 
     while let Some(event) = watcher.next_event().await {
         match event? {
-            CardEvent::Touched { reader, card, .. } => {
-                println!("Card touched on {reader}");
-                if let Card::TypeF(mut fcard) = card {
-                    let mut session = fcard.begin_session()?;
-                    let poll = session.poll(
-                        SystemCode::WILDCARD,
-                        RequestCode::SystemCode,
-                        TimeSlot::Slots1,
-                    )?;
-                    println!("PICC ID: {}", poll.picc_id);
-                    println!("Mode: {:?}", session.current_mode()?);
+            CardEvent::Touched { reader, atr, card } => {
+                println!("[{reader}] ATR: {:02X?}", atr);
+                if let Card::TypeAMemory(mut tag) = card {
+                    let uid = tag.uid()?;
+                    let page4 = tag.read_blocks(4, 4)?;
+                    println!("  UID:    {:02X?}", uid);
+                    println!("  Page 4: {:02X?}", page4);
                 }
             }
-            CardEvent::Removed { reader } => println!("Card removed from {reader}"),
-            CardEvent::ReaderAdded { reader } => println!("Reader connected: {reader}"),
-            CardEvent::ReaderRemoved { reader } => println!("Reader disconnected: {reader}"),
+            CardEvent::Removed { reader } => println!("[{reader}] Card removed"),
             _ => {}
         }
     }
@@ -78,10 +73,42 @@ async fn main() -> Result<(), proxcard::Error> {
 }
 ```
 
-Run the example CLI:
+### Reading a Type F (FeliCa) card
+
+```rust,no_run
+use proxcard::prelude::*;
+
+fn read_type_f(mut fcard: PcscTypeFCard) -> Result<(), proxcard::Error> {
+    let mut session = fcard.begin_session()?;
+    let poll = session.poll(
+        SystemCode::WILDCARD,
+        RequestCode::SystemCode,
+        TimeSlot::Slots1,
+    )?;
+    println!("PICC ID: {}", poll.picc_id);
+    println!("Mode: {:?}", session.current_mode()?);
+
+    // Read 4 blocks from an unauthenticated service (chunked automatically if > 4)
+    let blocks = session.read_blocks(0x090F, &[0, 1, 2, 3])?;
+    for (i, block) in blocks.iter().enumerate() {
+        println!("block {i}: {:02X?}", block);
+    }
+    Ok(())
+}
+```
+
+## Examples
+
+Monitor reader and card events:
 
 ```bash
 cargo run -p proxcard --example monitor
+```
+
+Read-only dump of public/unencrypted memory across all card types (Type A memory pages, Type F all system codes & unauthenticated services, and ISO/IEC 7816-4 UID/ATS/public AIDs/NDEF Type 4):
+
+```bash
+cargo run -p proxcard --example dump
 ```
 
 Set `PROXCARD_TRACE=1` to print raw CCID/APDU hex frames and watcher state transitions to `stderr`, or enable the optional `tracing` feature for structured logs.
@@ -138,6 +165,10 @@ Hardware integration tests (requires a PC/SC reader with a Type F card placed on
 ```bash
 cargo test -- --ignored --nocapture --test-threads=1
 ```
+
+## Roadmap
+
+- `proxcard-usb`: Optional driverless direct-USB transport crate using `nusb` for readers such as Sony RC-S380 that do not expose PC/SC 2.01 CCID Transparent Session.
 
 ## License
 

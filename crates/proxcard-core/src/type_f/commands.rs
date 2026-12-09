@@ -8,8 +8,8 @@ use crate::error::{CoreError, StatusFlagError};
 use super::frame::{MAX_MESSAGE_LEN, decode_len_frame, encode_len_frame};
 use super::types::{
     AttrParams, AttrResponseHeader, BlockElement, FileId, PiccId, PiccMode, PollResponse,
-    ProtocolCapability, RequestCode, RequestData, ResponseTimeDescriptor, ServiceCode, SystemCode,
-    TimeSlot, TneActivation, TneCapability, WakeupResponse,
+    ProtocolCapability, RequestCode, RequestData, ResponseTimeDescriptor, SearchServiceEntry,
+    ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability, WakeupResponse,
 };
 
 // コマンド／レスポンスコード定数（表 10）
@@ -23,6 +23,10 @@ pub const CMD_READ: u8 = 0x06;
 pub const RSP_READ: u8 = 0x07;
 pub const CMD_WRITE: u8 = 0x08;
 pub const RSP_WRITE: u8 = 0x09;
+pub const CMD_SEARCH_SERVICE_CODE: u8 = 0x0A;
+pub const RSP_SEARCH_SERVICE_CODE: u8 = 0x0B;
+pub const CMD_REQUEST_SYSTEM_CODE: u8 = 0x0C;
+pub const RSP_REQUEST_SYSTEM_CODE: u8 = 0x0D;
 pub const CMD_AUTHENTICATION1: u8 = 0x10;
 pub const RSP_AUTHENTICATION1: u8 = 0x11;
 pub const CMD_AUTHENTICATION2: u8 = 0x12;
@@ -1072,4 +1076,112 @@ fn decode_two_byte_prefixed(frame: &[u8], rsp_prefix: u8, sub_cmd: u8) -> Result
     let msg = decode_len_frame(frame)?;
     check_two_byte_rsp_code(msg, [rsp_prefix, sub_cmd.wrapping_add(1)])?;
     Ok(&msg[2..])
+}
+
+// ============================================================================
+// Search Service Code (0x0A / 0x0B)
+// ============================================================================
+
+/// `Search Service Code` コマンド（`0x0A`）をエンコードする。
+///
+/// フレーム構成: `[LEN=0x0C, 0x0A, IDm(8B), Index(2B LE)]`。
+pub fn encode_search_service_code(
+    picc_id: PiccId,
+    index: u16,
+    out: &mut [u8],
+) -> Result<usize, CoreError> {
+    let mut msg = [0u8; 11];
+    msg[0] = CMD_SEARCH_SERVICE_CODE;
+    msg[1..9].copy_from_slice(picc_id.as_bytes());
+    msg[9..11].copy_from_slice(&index.to_le_bytes());
+    encode_len_frame(&msg, out)
+}
+
+/// `Search Service Code` レスポンス（`0x0B`）をデコードする。
+///
+/// - 終端（`0xFFFF`）の場合は `Ok(None)`
+/// - 2 バイト応答の場合は `Ok(Some(SearchServiceEntry::Service(_)))`
+/// - 4 バイト応答の場合は `Ok(Some(SearchServiceEntry::Area { .. }))`
+pub fn decode_search_service_code_response(
+    frame: &[u8],
+    expected_picc_id: Option<PiccId>,
+) -> Result<Option<SearchServiceEntry>, CoreError> {
+    let msg = decode_len_frame(frame)?;
+    check_single_rsp_code(msg, RSP_SEARCH_SERVICE_CODE)?;
+    if msg.len() != 11 && msg.len() != 13 {
+        return Err(CoreError::InvalidFrameLength {
+            expected: 11,
+            actual: msg.len(),
+        });
+    }
+    let actual_id = read_picc_id(&msg[1..9])?;
+    verify_picc_id(actual_id, expected_picc_id)?;
+    if msg.len() == 11 {
+        let code = u16::from_le_bytes([msg[9], msg[10]]);
+        if code == 0xFFFF {
+            Ok(None)
+        } else {
+            Ok(Some(SearchServiceEntry::Service(ServiceCode(code))))
+        }
+    } else {
+        let area_code = u16::from_le_bytes([msg[9], msg[10]]);
+        let end_service_code = u16::from_le_bytes([msg[11], msg[12]]);
+        Ok(Some(SearchServiceEntry::Area {
+            area_code,
+            end_service_code,
+        }))
+    }
+}
+
+// ============================================================================
+// Request System Code (0x0C / 0x0D)
+// ============================================================================
+
+/// `Request System Code` コマンド（`0x0C`）をエンコードする。
+///
+/// フレーム構成: `[LEN=0x0A, 0x0C, IDm(8B)]`。
+pub fn encode_request_system_code(picc_id: PiccId, out: &mut [u8]) -> Result<usize, CoreError> {
+    let mut msg = [0u8; 9];
+    msg[0] = CMD_REQUEST_SYSTEM_CODE;
+    msg[1..9].copy_from_slice(picc_id.as_bytes());
+    encode_len_frame(&msg, out)
+}
+
+/// `Request System Code` レスポンス（`0x0D`）をデコードし、`out` へシステムコード一覧（ビッグエンディアン）を書き込む。
+///
+/// 戻り値は書き込んだシステムコード数。
+pub fn decode_request_system_code_response(
+    frame: &[u8],
+    expected_picc_id: Option<PiccId>,
+    out: &mut [SystemCode],
+) -> Result<usize, CoreError> {
+    let msg = decode_len_frame(frame)?;
+    check_single_rsp_code(msg, RSP_REQUEST_SYSTEM_CODE)?;
+    if msg.len() < 10 {
+        return Err(CoreError::InvalidFrameLength {
+            expected: 10,
+            actual: msg.len(),
+        });
+    }
+    let actual_id = read_picc_id(&msg[1..9])?;
+    verify_picc_id(actual_id, expected_picc_id)?;
+    let count = usize::from(msg[9]);
+    let expected_len = 10 + count * 2;
+    if msg.len() < expected_len {
+        return Err(CoreError::InvalidFrameLength {
+            expected: expected_len,
+            actual: msg.len(),
+        });
+    }
+    if out.len() < count {
+        return Err(CoreError::BufferTooSmall {
+            needed: count,
+            available: out.len(),
+        });
+    }
+    for (i, slot) in out.iter_mut().take(count).enumerate() {
+        let base = 10 + i * 2;
+        *slot = SystemCode::from_be_bytes([msg[base], msg[base + 1]]);
+    }
+    Ok(count)
 }
