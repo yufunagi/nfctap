@@ -1,9 +1,9 @@
-//! PC/SC カードハンドル・ATR 自動振り分け・Type F 透過セッション実装。
+//! PC/SC card handles, ATR classification dispatch, and Type F transparent sessions.
 //!
-//! Type F の透過セッションでは、Windows CCID ドライバによるカード離脱誤認（`SCARD_W_REMOVED_CARD`）および
-//! Win32 エラー `0x16` 等による `pcsc` クレート内パニックを回避するため、
-//! `DirectEscapeHandle`（`ShareMode::Direct` + `IOCTL_CCID_ESCAPE`）経由の PC/SC 2.01 Transparent Session を
-//! 優先使用し、非対応リーダーでは `SCardBeginTransaction` 保護下の通常 `SCardTransmit` へ自動フォールバックします。
+//! On Windows and Linux, Type F sessions prefer `DirectEscapeHandle` (`ShareMode::Direct` +
+//! CCID Escape) to avoid CCID driver `RemovedCard` interruptions during transparent mode,
+//! falling back to `SCardBeginTransaction` + `SCardTransmit` (and reader dialects) when
+//! unsupported or on macOS.
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -26,34 +26,25 @@ use crate::transparent::{
     parse_transparent_exchange_response, transmit_card_traced, transmit_tx_traced,
 };
 
-/// 受信 APDU バッファサイズ（Extended APDU / 最大透過レスポンスを余裕をもって収容）。
+/// Reusable APDU receive scratch buffer size (sufficient for extended APDUs and Type F responses).
 const MAX_RX_BUFFER: usize = 4096;
 
-/// OS ごとの `DirectEscapeHandle` 優先ポリシー。
-///
-/// Windows / Linux では RC-S300 等の CCID ドライバによるセッション中 `RemovedCard` を防ぐため
-/// `ShareMode::Direct` + CCID Escape を優先し、macOS (`CryptoTokenKit`) では無駄な切断・再接続を避けて
-/// 既存ハンドル上の `SCardBeginTransaction` + `SCardTransmit` 経路を優先します。
+/// Platform policy for preferring `ShareMode::Direct` + CCID Escape on Type F sessions.
 const PREFER_DIRECT_ESCAPE: bool = !cfg!(target_os = "macos");
 
-/// リーダーごとの透過セッション状態（`Watcher` との共有用）。
-#[derive(Debug, Clone, Copy)]
+/// Per-reader transparent session lifecycle state shared with `Watcher`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SessionState {
-    /// 透過セッション実行中（Linux `pcscd` では実行中も `EMPTY` が通知されるため離脱とみなさない）。
+    /// A transparent session is currently open on this reader.
     Active,
-    /// 透過セッション終了直後（`post_session_grace` 以内の `EMPTY` を RF 再確立瞬断として吸収）。
+    /// A transparent session ended at the recorded instant.
     Ended(Instant),
 }
 
-/// リーダーごとの透過セッション状態を `Watcher` と共有するためのトラッカー。
+/// Thread-safe map of per-reader transparent session states shared with `Watcher`.
 pub(crate) type SessionTracker = Arc<Mutex<HashMap<String, SessionState>>>;
 
-/// `SessionState::Active` のライフサイクルを RAII で管理するガード。
-///
-/// - 生成時に `SessionState::Active` を記録する。
-/// - セッションが正常開始（`81 00` 成功）した場合は [`Self::mark_started`] を呼ぶ。
-/// - `Drop` 時に `started == true` なら `SessionState::Ended(Instant::now())` へ遷移し、
-///   `started == false`（開始前エラーやパニック）ならエントリを削除して `Active` 固着や誤猶予を防ぐ。
+/// RAII guard for [`SessionState::Active`] lifecycle transitions.
 struct SessionGuard {
     tracker: Option<SessionTracker>,
     reader_name: String,
@@ -94,30 +85,36 @@ impl Drop for SessionGuard {
     }
 }
 
-/// PC/SC カードへの汎用 APDU 送受信トランスポート（`Iso7816Card` / `TypeAMemoryCard` 用）。
+/// Generic PC/SC APDU transport used by [`PcscIso7816Card`] and [`PcscTypeAMemoryCard`].
 pub struct PcscApduTransport {
     card: pcsc::Card,
     reader_name: String,
     atr: Vec<u8>,
+    rx_buf: Vec<u8>,
 }
 
 impl PcscApduTransport {
+    /// Creates a new APDU transport wrapping a connected `pcsc::Card`.
     pub fn new(card: pcsc::Card, reader_name: String, atr: Vec<u8>) -> Self {
         Self {
             card,
             reader_name,
             atr,
+            rx_buf: vec![0u8; MAX_RX_BUFFER],
         }
     }
 
+    /// Returns the PC/SC reader name.
     pub fn reader_name(&self) -> &str {
         &self.reader_name
     }
 
+    /// Returns the ATR bytes captured when connecting.
     pub fn atr(&self) -> &[u8] {
         &self.atr
     }
 
+    /// Borrows the underlying `pcsc::Card` handle.
     pub fn pcsc_card(&self) -> &pcsc::Card {
         &self.card
     }
@@ -136,32 +133,27 @@ impl ApduTransport for PcscApduTransport {
     type Error = PcscError;
 
     fn transmit_apdu(&mut self, apdu: &[u8]) -> Result<Vec<u8>, Self::Error> {
-        let mut rx = vec![0u8; MAX_RX_BUFFER];
-        let rsp = transmit_card_traced(&self.card, apdu, &mut rx)?;
+        let rsp = transmit_card_traced(&self.card, apdu, &mut self.rx_buf)?;
         Ok(rsp.to_vec())
     }
 }
 
-/// 透過セッションの内部通信バックエンド。
 enum SessionBackend<'a> {
-    /// `ShareMode::Direct` + `IOCTL_CCID_ESCAPE`（リーダー本体への直接透過接続、パニック安全）
     DirectEscape { handle: Option<DirectEscapeHandle> },
-    /// 通常カードハンドル上の `SCardBeginTransaction` + `SCardTransmit`
     Transaction { tx: Option<pcsc::Transaction<'a>> },
 }
 
-/// Type F 透過トランスポート（`DirectEscapeHandle` 優先、非対応時は `Transaction + Transmit`）。
+/// Type F transparent frame transport over PC/SC.
 pub struct PcscTypeFTransport<'a> {
     backend: SessionBackend<'a>,
     reader_name: String,
     strategy: ActiveTypeFStrategy,
     session_active: bool,
-    // フィールド宣言順により `Drop::drop` 実行後に解放され、`82 00` 完了後に `Ended` へ遷移する
+    rx_buf: Vec<u8>,
     session_guard: Option<SessionGuard>,
 }
 
 impl<'a> PcscTypeFTransport<'a> {
-    /// `DirectEscapeHandle` で Transparent Session の開始を試行する。
     fn try_open_direct(
         reader_name: &str,
         options: CardOptions,
@@ -182,9 +174,9 @@ impl<'a> PcscTypeFTransport<'a> {
             }
         };
         let mut guard = SessionGuard::begin(session_tracker, reader_name);
-        let mut rx = vec![0u8; 256];
+        let mut rx_buf = vec![0u8; MAX_RX_BUFFER];
         let rsp = handle
-            .control_traced(&APDU_START_TRANSPARENT_SESSION, &mut rx)
+            .control_traced(&APDU_START_TRANSPARENT_SESSION, &mut rx_buf[..256])
             .ok()?;
         let parsed = ResponseApduRef::parse(rsp).ok()?;
         if !parsed.is_ok() {
@@ -198,6 +190,7 @@ impl<'a> PcscTypeFTransport<'a> {
             reader_name: reader_name.to_string(),
             strategy: ActiveTypeFStrategy::TransparentSession,
             session_active: true,
+            rx_buf,
             session_guard: Some(guard),
         })
     }
@@ -214,6 +207,7 @@ impl<'a> PcscTypeFTransport<'a> {
             reader_name: reader_name.to_string(),
             strategy: ActiveTypeFStrategy::TransparentSession,
             session_active: false,
+            rx_buf: vec![0u8; MAX_RX_BUFFER],
             session_guard: None,
         };
 
@@ -256,8 +250,9 @@ impl<'a> PcscTypeFTransport<'a> {
         let SessionBackend::Transaction { tx: Some(tx) } = &self.backend else {
             return false;
         };
-        let mut rx = vec![0u8; 256];
-        let Ok(rsp) = transmit_tx_traced(tx, &APDU_START_TRANSPARENT_SESSION, &mut rx) else {
+        let Ok(rsp) =
+            transmit_tx_traced(tx, &APDU_START_TRANSPARENT_SESSION, &mut self.rx_buf[..256])
+        else {
             return false;
         };
         let Ok(parsed) = ResponseApduRef::parse(rsp) else {
@@ -266,16 +261,19 @@ impl<'a> PcscTypeFTransport<'a> {
         parsed.is_ok()
     }
 
-    fn send_apdu<'r>(&self, apdu: &[u8], rx: &'r mut [u8]) -> Result<&'r [u8], PcscError> {
+    fn send_apdu(&mut self, apdu: &[u8]) -> Result<&[u8], PcscError> {
         match &self.backend {
             SessionBackend::DirectEscape {
                 handle: Some(handle),
-            } => handle.control_traced(apdu, rx),
-            SessionBackend::Transaction { tx: Some(tx) } => transmit_tx_traced(tx, apdu, rx),
-            _ => Err(PcscError::WatcherClosed),
+            } => handle.control_traced(apdu, &mut self.rx_buf),
+            SessionBackend::Transaction { tx: Some(tx) } => {
+                transmit_tx_traced(tx, apdu, &mut self.rx_buf)
+            }
+            _ => Err(PcscError::CardDisconnected),
         }
     }
 
+    /// Returns the active transparent tunneling strategy.
     pub fn active_strategy(&self) -> ActiveTypeFStrategy {
         self.strategy
     }
@@ -320,7 +318,7 @@ impl Drop for PcscTypeFTransport<'_> {
                 }
             }
         }
-        // `82 00` 送信およびハンドル解放の直後に SessionGuard を解放し、`Ended(now)` へ遷移させる
+        // Release SessionGuard after 82 00 and handle disconnect to record Ended(now).
         drop(self.session_guard.take());
     }
 }
@@ -339,48 +337,52 @@ impl TypeFTransport for PcscTypeFTransport<'_> {
     type Error = PcscError;
 
     fn transceive(&mut self, frame: &[u8], timeout_us: u64) -> Result<Vec<u8>, Self::Error> {
-        let mut rx = vec![0u8; MAX_RX_BUFFER];
         match self.strategy {
             ActiveTypeFStrategy::TransparentSession => {
                 let apdu = build_transparent_exchange_apdu(frame, timeout_us)?;
-                let rsp = self.send_apdu(&apdu, &mut rx)?;
+                let rsp = self.send_apdu(&apdu)?;
                 parse_transparent_exchange_response(rsp)
             }
             ActiveTypeFStrategy::AcsPn532 => {
                 let apdu = build_acs_pn532_apdu(frame)?;
-                let rsp = self.send_apdu(&apdu, &mut rx)?;
+                let rsp = self.send_apdu(&apdu)?;
                 parse_acs_pn532_response(rsp)
             }
             ActiveTypeFStrategy::SonyPasori => {
                 let apdu = build_sony_pasori_apdu(frame)?;
-                let rsp = self.send_apdu(&apdu, &mut rx)?;
+                let rsp = self.send_apdu(&apdu)?;
                 parse_sony_pasori_response(rsp)
             }
         }
     }
 }
 
-/// 透過セッションハンドル。
+/// Active Type F transparent session handle.
 ///
-/// [`TypeFCard<PcscTypeFTransport<'_>>`] へ `Deref` / `DerefMut` するため、
-/// `proxcard-core` の全 Type F メソッドをそのまま呼び出せます。
-/// `Drop` 時に必ず `End Transparent Session` を送信してリーダーの自動ポーリングを復帰させます。
+/// Derefs to [`TypeFCard<PcscTypeFTransport<'_>>`], exposing all `proxcard-core` Type F
+/// methods. Automatically sends `End Transparent Session` on `Drop`.
 pub struct TypeFSession<'a> {
     inner: TypeFCard<PcscTypeFTransport<'a>>,
 }
 
 impl<'a> TypeFSession<'a> {
-    /// 現在有効な透過通信戦略を返す。
+    /// Returns the active transparent tunneling strategy.
     pub fn active_strategy(&self) -> ActiveTypeFStrategy {
         self.inner.transport().active_strategy()
     }
 
-    /// 附属書 G（TNE 法）によるリレー攻撃対策検証を一括実行する。
+    /// Runs the Annex G (TNE) proximity verification sequence with default options.
+    ///
+    /// # Errors
+    /// Returns [`PcscError::Rng`], [`PcscError::Core`], or transport errors.
     pub fn verify_proximity(&mut self) -> Result<TneResult, PcscError> {
         self.verify_proximity_with_options(TneOptions::default())
     }
 
-    /// ステップ a/d の省略等を指定して TNE 近接検証を実行する。
+    /// Runs the Annex G (TNE) proximity verification sequence with explicit [`TneOptions`].
+    ///
+    /// # Errors
+    /// Returns [`PcscError::Rng`], [`PcscError::Core`], or transport errors.
     pub fn verify_proximity_with_options(
         &mut self,
         options: TneOptions,
@@ -422,9 +424,9 @@ impl DerefMut for TypeFSession<'_> {
     }
 }
 
-/// PC/SC 接続済み Type F カードハンドル。
+/// Connected PC/SC Type F card handle.
 ///
-/// [`Self::begin_session`] で透過セッション（[`TypeFSession`]）を開始してコマンドを送受信します。
+/// Call [`Self::begin_session`] to open a [`TypeFSession`] and exchange Type F frames.
 pub struct PcscTypeFCard {
     card: Option<pcsc::Card>,
     reader_name: String,
@@ -434,6 +436,7 @@ pub struct PcscTypeFCard {
 }
 
 impl PcscTypeFCard {
+    /// Creates a [`PcscTypeFCard`] from a connected `pcsc::Card`.
     pub fn new(
         card: pcsc::Card,
         reader_name: String,
@@ -465,24 +468,25 @@ impl PcscTypeFCard {
         }
     }
 
+    /// Returns the PC/SC reader name.
     pub fn reader_name(&self) -> &str {
         &self.reader_name
     }
 
+    /// Returns the ATR bytes captured when connecting.
     pub fn atr(&self) -> &[u8] {
         &self.atr
     }
 
-    /// 透過セッション（[`TypeFSession`]）を開始する。
+    /// Opens a Type F transparent session ([`TypeFSession`]).
     ///
-    /// `Auto` / `TransparentSession` の場合、Windows / Linux ではまず `DirectEscapeHandle`
-    /// （`ShareMode::Direct` + CCID Escape）経由の接続を試行し、非対応時は通常ハンドル上の
-    /// `SCardBeginTransaction` + `SCardTransmit` へフォールバックします。
-    /// macOS では既存ハンドル上の `Transaction` 経路を優先します。
+    /// On Windows and Linux with `Auto` / `TransparentSession`, tries `ShareMode::Direct` +
+    /// CCID Escape first and falls back to `SCardBeginTransaction` + `SCardTransmit`.
+    /// On macOS, prefers the existing card handle transaction path directly.
     ///
     /// # Errors
-    /// - PC/SC 接続の再確立やトランザクション開始に失敗した場合
-    /// - `TypeFTransportMode::TransparentSession` 指定時にリーダーが `FF C2` を拒否した場合
+    /// - Reconnecting or starting a PC/SC transaction fails
+    /// - `TypeFTransportMode::TransparentSession` was requested and the reader rejected `FF C2`
     pub fn begin_session(&mut self) -> Result<TypeFSession<'_>, PcscError> {
         if PREFER_DIRECT_ESCAPE
             && matches!(
@@ -504,7 +508,6 @@ impl PcscTypeFCard {
                     inner: TypeFCard::new(transport),
                 });
             }
-            // Direct 非対応リーダーの場合は connect_retries / fallback_to_shared 付きで通常接続を再確立
             let ctx = guard_pcsc_panic(|| pcsc::Context::establish(pcsc::Scope::User))?;
             self.card = Some(connect_pcsc_card_with_retries(
                 &ctx,
@@ -513,7 +516,7 @@ impl PcscTypeFCard {
             )?);
         }
 
-        let card = self.card.as_mut().ok_or(PcscError::WatcherClosed)?;
+        let card = self.card.as_mut().ok_or(PcscError::CardDisconnected)?;
         let transport = PcscTypeFTransport::open_on_card(
             card,
             &self.reader_name,
@@ -546,9 +549,8 @@ impl Drop for PcscTypeFCard {
     }
 }
 
-/// `RemovedCard` 等で通常ハンドル経由の `End Transparent Session` がブロックされた場合や
-/// 起動時リセット時に、`DirectEscapeHandle`（`ShareMode::Direct` + `IOCTL_CCID_ESCAPE`）で
-/// リーダー本体へ直接 `End Transparent Session` (`FF C2 00 00 02 82 00`) を送る。
+/// Sends `End Transparent Session` (`FF C2 00 00 02 82 00`) directly to the reader via
+/// `ShareMode::Direct` + CCID Escape to recover stuck readers.
 pub(crate) fn force_end_transparent_session_direct(reader_name: &str) {
     if let Ok(handle) = DirectEscapeHandle::connect(reader_name) {
         let mut rx = [0u8; 64];
@@ -556,35 +558,32 @@ pub(crate) fn force_end_transparent_session_direct(reader_name: &str) {
     }
 }
 
-/// PC/SC 接続済み ISO/IEC 7816-4 カードハンドル（Type A / Type B 共通）。
+/// Connected PC/SC ISO/IEC 7816-4 card handle (Type A / Type B / contact).
 pub type PcscIso7816Card = Iso7816Card<PcscApduTransport>;
 
-/// PC/SC 接続済み Type A メモリカードハンドル（NTAG / MIFARE）。
+/// Connected PC/SC Type A memory tag handle (NTAG / MIFARE).
 pub type PcscTypeAMemoryCard = TypeAMemoryCard<PcscApduTransport>;
 
-/// ATR により自動判別されたカードハンドル。
+/// Card handle automatically classified from its PC/SC Part 3 ATR.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Card {
-    /// Type F（JIS X 6319-4:2026 / FeliCa）
+    /// Type F (JIS X 6319-4:2026 / FeliCa).
     TypeF(PcscTypeFCard),
-    /// ISO/IEC 7816-4（ISO 14443-4 Type A / Type B / 接触型スマートカード）
+    /// ISO/IEC 7816-4 (ISO 14443-4 Type A / Type B / contact smart card).
     Iso7816(PcscIso7816Card),
-    /// Type A メモリカード（NTAG / MIFARE）
+    /// Type A memory tag (NTAG / MIFARE).
     TypeAMemory(PcscTypeAMemoryCard),
 }
 
 impl Card {
-    /// 接続済み `pcsc::Card` の ATR を解析し、適切な高レベルハンドルへ自動振り分けする。
-    ///
-    /// # Errors
-    /// 将来の拡張でカード初期化に失敗した場合に `PcscError` を返します。
+    /// Classifies a connected `pcsc::Card` by its ATR and wraps it in the matching handle.
     pub fn from_pcsc_card(
         card: pcsc::Card,
         reader_name: String,
         atr: Vec<u8>,
         options: CardOptions,
-    ) -> Result<Self, PcscError> {
+    ) -> Self {
         Self::from_pcsc_card_with_tracker(card, reader_name, atr, options, None)
     }
 
@@ -594,34 +593,34 @@ impl Card {
         atr: Vec<u8>,
         options: CardOptions,
         session_tracker: Option<SessionTracker>,
-    ) -> Result<Self, PcscError> {
+    ) -> Self {
         let info: AtrInfo = parse_atr(&atr);
         match info.kind {
-            CardKind::TypeF => Ok(Self::TypeF(PcscTypeFCard::with_session_tracker(
+            CardKind::TypeF => Self::TypeF(PcscTypeFCard::with_session_tracker(
                 card,
                 reader_name,
                 atr,
                 options,
                 session_tracker,
-            ))),
+            )),
             CardKind::TypeAMemory => {
                 let transport = PcscApduTransport::new(card, reader_name, atr);
-                Ok(Self::TypeAMemory(TypeAMemoryCard::new(transport)))
+                Self::TypeAMemory(TypeAMemoryCard::new(transport))
             }
             CardKind::Iso7816 | _ => {
                 let transport = PcscApduTransport::new(card, reader_name, atr);
-                Ok(Self::Iso7816(Iso7816Card::new(transport)))
+                Self::Iso7816(Iso7816Card::new(transport))
             }
         }
     }
 }
 
-/// 接続中の PC/SC リーダー一覧を取得する。
+/// Lists currently connected PC/SC readers.
 ///
-/// リーダーが 1 台も接続されていない場合はエラーではなく空の `Vec` を返します。
+/// Returns an empty `Vec` if no readers are attached.
 ///
 /// # Errors
-/// OS の PC/SC サービス（`SCardSvr` / `pcscd`）へ接続できない場合等に `PcscError` を返します。
+/// Returns [`PcscError`] if the OS PC/SC service cannot be contacted.
 pub fn list_readers() -> Result<Vec<String>, PcscError> {
     let ctx = guard_pcsc_panic(|| pcsc::Context::establish(pcsc::Scope::User))?;
     list_readers_with_context(&ctx)
@@ -647,12 +646,12 @@ pub(crate) fn list_readers_with_context(ctx: &pcsc::Context) -> Result<Vec<Strin
     Ok(readers)
 }
 
-/// 指定リーダーに現在タッチされているカードへ接続し、ATR 解析により自動振り分けした [`Card`] を返す。
+/// Connects to the card currently present on `reader_name` and returns a classified [`Card`].
 ///
 /// # Errors
-/// - リーダー名が不正（NUL バイト含有）または存在しない場合
-/// - カードが未設置（`NoSmartcard` / `RemovedCard`）または他プロセスと共有競合した場合
-/// - ATR が空の過渡状態（`UnresponsiveCard`）だった場合
+/// - `reader_name` is invalid or unknown
+/// - No card is present (`NoSmartcard` / `RemovedCard`) or sharing conflict persists
+/// - Card returned an empty ATR (`UnresponsiveCard`)
 pub fn connect_reader(reader_name: &str, options: CardOptions) -> Result<Card, PcscError> {
     let ctx = guard_pcsc_panic(|| pcsc::Context::establish(pcsc::Scope::User))?;
     connect_reader_with_context(&ctx, reader_name, options, None)
@@ -704,8 +703,9 @@ pub(crate) fn connect_reader_with_context(
 ) -> Result<Card, PcscError> {
     let pcsc_card = connect_pcsc_card_with_retries(ctx, reader_name, options)?;
 
-    let mut name_buf = vec![0u8; 256];
-    let mut atr_buf = [0u8; pcsc::MAX_ATR_SIZE];
+    let (name_len, atr_len) = guard_pcsc_panic(|| pcsc_card.status2_len())?;
+    let mut name_buf = vec![0u8; name_len.max(1)];
+    let mut atr_buf = vec![0u8; atr_len.max(pcsc::MAX_ATR_SIZE)];
     let atr = guard_pcsc_panic(|| {
         pcsc_card
             .status2(&mut name_buf, &mut atr_buf)
@@ -717,11 +717,11 @@ pub(crate) fn connect_reader_with_context(
         });
         return Err(PcscError::Pcsc(pcsc::Error::UnresponsiveCard));
     }
-    Card::from_pcsc_card_with_tracker(
+    Ok(Card::from_pcsc_card_with_tracker(
         pcsc_card,
         reader_name.to_string(),
         atr,
         options,
         session_tracker,
-    )
+    ))
 }

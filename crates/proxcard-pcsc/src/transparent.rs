@@ -1,20 +1,21 @@
-//! PC/SC 接続オプションおよび Type F 透過通信戦略（PC/SC 2.01 Transparent Session / ACS PN532 / Sony PaSoRi）。
+//! PC/SC connection options and Type F transparent transport codecs
+//! (PC/SC 2.01 Transparent Session, ACS PN532, and Sony PaSoRi).
 
 use proxcard_core::iso7816::ResponseApduRef;
 
 use crate::error::PcscError;
 
-/// PC/SC カード接続時の共有モード。
+/// PC/SC card connection share mode.
 ///
-/// Type F の Transparent Session 利用時に他プロセスからの割り込みによる状態リセットを防ぐ場合は
-/// [`ShareMode::Exclusive`] を推奨します。
+/// Use [`ShareMode::Exclusive`] with Type F Transparent Sessions to prevent other processes
+/// from interrupting the card state mid-session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum ShareMode {
-    /// 複数プロセス間でリーダーを共有（`SCARD_SHARE_SHARED`）。
+    /// Share the reader among processes (`SCARD_SHARE_SHARED`).
     #[default]
     Shared,
-    /// カードを排他占有（`SCARD_SHARE_EXCLUSIVE`）。Transparent Session や相互認証時の安定性向上に有効。
+    /// Acquire exclusive access to the card (`SCARD_SHARE_EXCLUSIVE`).
     Exclusive,
 }
 
@@ -27,39 +28,40 @@ impl ShareMode {
     }
 }
 
-/// Type F（JIS X 6319-4）透過フレーム送受信方式の選択。
+/// Strategy for tunneling JIS X 6319-4 (Type F) frames over PC/SC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum TypeFTransportMode {
-    /// 自動判定（推奨）: PC/SC 2.01 標準の Transparent Session (`FF C2`) を優先試行し、
-    /// 非対応応答時はリーダー名から ACS PN532 / Sony PaSoRi 方言へ自動フォールバックする。
+    /// Automatic selection (default): try PC/SC 2.01 Transparent Session (`FF C2`) first,
+    /// falling back to ACS PN532 or Sony PaSoRi dialects based on the reader name.
     #[default]
     Auto,
-    /// PC/SC 2.01 Part 3 標準 Transparent Session (`FF C2 00 00/01/02`) を明示使用。
+    /// Explicitly require PC/SC 2.01 Part 3 Transparent Session (`FF C2 00 00/01/02`).
     TransparentSession,
-    /// ACS ACR122U / PN532 Direct Transmit (`FF 00 00 00 <len> D4 42 <payload>`) を明示使用。
+    /// Explicitly use ACS ACR122U / PN532 `InCommunicateThru` (`FF 00 00 00 <len> D4 42 ...`).
     AcsPn532,
-    /// Sony PaSoRi (RC-S380 等) 独自透過 APDU (`FF FE 00 00 <len> <payload>`) を明示使用。
+    /// Explicitly use Sony PaSoRi passthrough APDU (`FF FE 00 00 <len> ...`).
     SonyPasori,
 }
 
-/// カード接続・監視時の設定オプション。
+/// Connection and retry options for opening PC/SC cards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CardOptions {
-    /// PC/SC 接続共有モード（デフォルト: `ShareMode::Shared`）。
+    /// PC/SC share mode (default: [`ShareMode::Shared`]).
     pub share_mode: ShareMode,
-    /// Type F 透過通信方式（デフォルト: `TypeFTransportMode::Auto`）。
+    /// Type F transparent tunneling mode (default: [`TypeFTransportMode::Auto`]).
     pub type_f_transport: TypeFTransportMode,
-    /// `SharingViolation` / `ProtoMismatch` 発生時の接続リトライ回数（デフォルト: `5`）。
+    /// Number of retries on `SharingViolation` / `ProtoMismatch` (default: `5`).
     pub connect_retries: u8,
-    /// 接続リトライ間隔（ミリ秒、デフォルト: `50` ms）。
+    /// Delay between connection retries in milliseconds (default: `50` ms).
     pub connect_retry_delay_ms: u64,
-    /// `ShareMode::Exclusive` で `SharingViolation` が解消しない場合に `ShareMode::Shared` へフォールバックするか（デフォルト: `true`）。
+    /// Fall back from [`ShareMode::Exclusive`] to [`ShareMode::Shared`] if `SharingViolation`
+    /// persists after retries (default: `true`).
     pub fallback_to_shared: bool,
-    /// `RemovedCard`（Windows）および `NoSmartcard`（Linux `pcscd`）発生時も
-    /// `connect_retries` の範囲で再試行するか（デフォルト: `false`）。
+    /// Also retry on `RemovedCard` (Windows) and `NoSmartcard` (Linux `pcscd`) within
+    /// `connect_retries` (default: `false`).
     ///
-    /// 透過セッション終了直後の RF 再確立待ち中に即座に `connect_reader` を呼び出す場合などに有効化します。
+    /// Useful when immediately reopening a card right after a Transparent Session ends.
     pub retry_on_removed_card: bool,
 }
 
@@ -70,6 +72,7 @@ impl Default for CardOptions {
 }
 
 impl CardOptions {
+    /// Creates a new [`CardOptions`] with default values.
     pub const fn new() -> Self {
         Self {
             share_mode: ShareMode::Shared,
@@ -81,68 +84,73 @@ impl CardOptions {
         }
     }
 
+    /// Sets the PC/SC share mode.
     pub const fn with_share_mode(mut self, mode: ShareMode) -> Self {
         self.share_mode = mode;
         self
     }
 
+    /// Sets the Type F transparent transport mode.
     pub const fn with_type_f_transport(mut self, mode: TypeFTransportMode) -> Self {
         self.type_f_transport = mode;
         self
     }
 
+    /// Configures connection retry count and delay in milliseconds.
     pub const fn with_connect_retries(mut self, retries: u8, delay_ms: u64) -> Self {
         self.connect_retries = retries;
         self.connect_retry_delay_ms = delay_ms;
         self
     }
 
+    /// Sets whether to fall back from `Exclusive` to `Shared` on `SharingViolation`.
     pub const fn with_fallback_to_shared(mut self, enable: bool) -> Self {
         self.fallback_to_shared = enable;
         self
     }
 
+    /// Sets whether to retry on `RemovedCard` / `NoSmartcard`.
     pub const fn with_retry_on_removed_card(mut self, enable: bool) -> Self {
         self.retry_on_removed_card = enable;
         self
     }
 }
 
-/// 実際に確定した Type F 透過通信バックエンド。
+/// Active Type F transparent tunneling backend selected for a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ActiveTypeFStrategy {
-    /// PC/SC 2.01 Part 3 Transparent Session (`FF C2`)
+    /// PC/SC 2.01 Part 3 Transparent Session (`FF C2`).
     TransparentSession,
-    /// ACS ACR122U / PN532 (`FF 00 00 00 ... D4 42 ...`)
+    /// ACS ACR122U / PN532 (`FF 00 00 00 ... D4 42 ...`).
     AcsPn532,
-    /// Sony PaSoRi (`FF FE 00 00 ...`)
+    /// Sony PaSoRi passthrough APDU (`FF FE 00 00 ...`).
     SonyPasori,
 }
 
 // ============================================================================
-// PC/SC 2.01 Part 3 Transparent Session (FF C2) APDU & BER-TLV エンコード/デコード
+// PC/SC 2.01 Part 3 Transparent Session (FF C2) APDU & BER-TLV codecs
 // ============================================================================
 
-/// `Start Transparent Session` APDU: `FF C2 00 00 02 81 00`
+/// `Start Transparent Session` APDU (`FF C2 00 00 02 81 00`).
 pub const APDU_START_TRANSPARENT_SESSION: [u8; 7] = [0xFF, 0xC2, 0x00, 0x00, 0x02, 0x81, 0x00];
 
-/// `End Transparent Session` APDU（PC/SC 2.01 Part 3 Manage Session `P2=0x00`）: `FF C2 00 00 02 82 00`
+/// `End Transparent Session` APDU (`FF C2 00 00 02 82 00`).
 pub const APDU_END_TRANSPARENT_SESSION: [u8; 7] = [0xFF, 0xC2, 0x00, 0x00, 0x02, 0x82, 0x00];
 
-/// PC/SC CCID Escape コマンド用 IOCTL コードの既定値（Windows 向け `SCARD_CTL_CODE(3500)`）。
+/// Default Windows CCID Escape IOCTL code (`SCARD_CTL_CODE(3500)`).
 ///
-/// Linux / macOS では `CM_IOCTL_GET_FEATURE_REQUEST` (`SCARD_CTL_CODE(3400)`) 経由で
-/// `FEATURE_CCID_ESC_COMMAND` (`0x13`) を動的取得します。
+/// On Linux/macOS, `FEATURE_CCID_ESC_COMMAND` (`0x13`) is queried dynamically via
+/// `CM_IOCTL_GET_FEATURE_REQUEST` (`SCARD_CTL_CODE(3400)`).
 pub fn ioctl_ccid_escape() -> u32 {
     pcsc::ctl_code(3500) as u32
 }
 
-/// PC/SC Part 10 `FEATURE_CCID_ESC_COMMAND` の機能タグ値（`0x13`）。
+/// PC/SC Part 10 `FEATURE_CCID_ESC_COMMAND` feature tag (`0x13`).
 pub const FEATURE_CCID_ESC_COMMAND: u8 = 0x13;
 
-/// PC/SC Part 10 `CM_IOCTL_GET_FEATURE_REQUEST` (`SCARD_CTL_CODE(3400)`) レスポンス TLV から
-/// `FEATURE_CCID_ESC_COMMAND` (`0x13`) の IOCTL コード（4 バイトビッグエンディアン）を抽出する。
+/// Extracts the 4-byte big-endian `FEATURE_CCID_ESC_COMMAND` (`0x13`) IOCTL code from a
+/// `CM_IOCTL_GET_FEATURE_REQUEST` (`SCARD_CTL_CODE(3400)`) TLV response.
 pub fn parse_ccid_escape_ioctl(tlv: &[u8]) -> Option<u32> {
     let mut i = 0;
     while i + 2 <= tlv.len() {
@@ -165,7 +173,7 @@ pub fn parse_ccid_escape_ioctl(tlv: &[u8]) -> Option<u32> {
     None
 }
 
-/// 環境変数 `PROXCARD_TRACE` が `"1"` または `"true"` のときのみ APDU 16 進トレースを有効化する。
+/// Returns `true` when `PROXCARD_TRACE` is set to `"1"` or `"true"`.
 pub(crate) fn trace_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -183,8 +191,7 @@ fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-/// `pcsc` クレート（v2.9）が debug ビルド時に未知の Win32 エラーコード（`0x16` 等）で
-/// パニックする挙動を安全に `PcscError` へ変換するガード。
+/// Guards against `pcsc` v2.9 panicking in debug builds on unknown Win32 error codes (e.g. `0x16`).
 pub(crate) fn guard_pcsc_panic<T, F>(f: F) -> Result<T, PcscError>
 where
     F: FnOnce() -> Result<T, pcsc::Error>,
@@ -196,12 +203,11 @@ where
     }
 }
 
-/// `Drop` 等のクリーンアップ処理中に `pcsc` クレート内パニックでプロセスが異常終了するのを防ぐガード。
+/// Suppresses `pcsc` panics during `Drop` cleanup so the process cannot abort on unwind.
 pub(crate) fn ignore_pcsc_panic<F: FnOnce()>(f: F) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
 }
 
-/// 送受信トレース（`tracing` feature または `PROXCARD_TRACE=1`）を共通化するヘルパー。
 fn trace_exchange<'a, F>(tag: &str, apdu: &[u8], f: F) -> Result<&'a [u8], PcscError>
 where
     F: FnOnce() -> Result<&'a [u8], PcscError>,
@@ -252,7 +258,6 @@ where
     }
 }
 
-/// トランザクション上で生 APDU を送受信する（`PROXCARD_TRACE=1` 時のみ 16 進ダンプ）。
 pub(crate) fn transmit_tx_traced<'a>(
     tx: &pcsc::Transaction<'_>,
     apdu: &[u8],
@@ -261,7 +266,6 @@ pub(crate) fn transmit_tx_traced<'a>(
     trace_exchange("APDU", apdu, || guard_pcsc_panic(|| tx.transmit(apdu, rx)))
 }
 
-/// カードハンドル上で生 APDU を送受信する（`PROXCARD_TRACE=1` 時のみ 16 進ダンプ）。
 pub(crate) fn transmit_card_traced<'a>(
     card: &pcsc::Card,
     apdu: &[u8],
@@ -272,11 +276,10 @@ pub(crate) fn transmit_card_traced<'a>(
     })
 }
 
-/// `ShareMode::Direct` + `IOCTL_CCID_ESCAPE` 用のパニック安全ハンドル。
+/// Panic-safe `ShareMode::Direct` + `IOCTL_CCID_ESCAPE` handle.
 ///
-/// Windows では `pcsc-sys` 経由で `SCardConnect` / `SCardControl` / `SCardDisconnect` を
-/// 直接呼び出すことで、デバイス過渡状態の Win32 エラー（`0x16` 等）による `pcsc` クレート内パニックを
-/// 完全に回避します。
+/// On Windows, calls `pcsc-sys` (`SCardConnect` / `SCardControl` / `SCardDisconnect`) directly
+/// to avoid `pcsc` v2.9 panicking on transient Win32 error codes such as `0x16`.
 #[cfg(windows)]
 pub(crate) struct DirectEscapeHandle {
     ctx: pcsc_sys::SCARDCONTEXT,
@@ -287,7 +290,12 @@ pub(crate) struct DirectEscapeHandle {
 #[cfg(windows)]
 impl DirectEscapeHandle {
     pub(crate) fn connect(reader_name: &str) -> Result<Self, PcscError> {
+        // Validate reader_name before establishing a PC/SC context so early returns cannot leak ctx.
+        let c_name = std::ffi::CString::new(reader_name)
+            .map_err(|_| PcscError::InvalidReaderName(reader_name.to_string()))?;
+
         let mut ctx: pcsc_sys::SCARDCONTEXT = 0;
+        // SAFETY: `&mut ctx` is a valid, aligned out-pointer; reserved pointers are null per WinSCard API.
         let rc = unsafe {
             pcsc_sys::SCardEstablishContext(
                 pcsc_sys::SCARD_SCOPE_USER,
@@ -300,10 +308,10 @@ impl DirectEscapeHandle {
             return Err(PcscError::DeviceError { code: rc as u32 });
         }
 
-        let c_name = std::ffi::CString::new(reader_name)
-            .map_err(|_| PcscError::InvalidReaderName(reader_name.to_string()))?;
         let mut card: pcsc_sys::SCARDHANDLE = 0;
         let mut active_proto: pcsc_sys::DWORD = 0;
+        // SAFETY: `ctx` is a valid established SCARDCONTEXT, `c_name` is a NUL-terminated C string
+        // alive for the duration of the call, and `&mut card` / `&mut active_proto` are valid out-pointers.
         let rc = unsafe {
             pcsc_sys::SCardConnect(
                 ctx,
@@ -315,6 +323,7 @@ impl DirectEscapeHandle {
             )
         };
         if rc != pcsc_sys::SCARD_S_SUCCESS {
+            // SAFETY: `ctx` was successfully established above and is not used after release.
             unsafe {
                 let _ = pcsc_sys::SCardReleaseContext(ctx);
             }
@@ -332,15 +341,29 @@ impl DirectEscapeHandle {
     }
 
     fn control_raw<'a>(&self, apdu: &[u8], rx: &'a mut [u8]) -> Result<&'a [u8], PcscError> {
+        let tx_len = pcsc_sys::DWORD::try_from(apdu.len()).map_err(|_| {
+            PcscError::TransparentSession(format!(
+                "APDU too large for SCardControl: {} bytes",
+                apdu.len()
+            ))
+        })?;
+        let rx_len = pcsc_sys::DWORD::try_from(rx.len()).map_err(|_| {
+            PcscError::TransparentSession(format!(
+                "RX buffer too large for SCardControl: {} bytes",
+                rx.len()
+            ))
+        })?;
         let mut bytes_returned: pcsc_sys::DWORD = 0;
+        // SAFETY: `self.card` is a live SCARDHANDLE owned by `self`; `apdu` and `rx` are valid
+        // buffers for `tx_len` and `rx_len` bytes respectively; `&mut bytes_returned` is a valid out-pointer.
         let rc = unsafe {
             pcsc_sys::SCardControl(
                 self.card,
                 self.ctl,
                 apdu.as_ptr().cast(),
-                apdu.len() as pcsc_sys::DWORD,
+                tx_len,
                 rx.as_mut_ptr().cast(),
-                rx.len() as pcsc_sys::DWORD,
+                rx_len,
                 &mut bytes_returned,
             )
         };
@@ -356,6 +379,8 @@ impl DirectEscapeHandle {
 #[cfg(windows)]
 impl Drop for DirectEscapeHandle {
     fn drop(&mut self) {
+        // SAFETY: `self.card` and `self.ctx` are valid handles owned exclusively by `self`
+        // and released exactly once in `Drop` (card disconnected before context release).
         unsafe {
             let _ = pcsc_sys::SCardDisconnect(self.card, pcsc_sys::SCARD_LEAVE_CARD);
             let _ = pcsc_sys::SCardReleaseContext(self.ctx);
@@ -378,7 +403,7 @@ fn discover_ccid_escape_ioctl(card: &pcsc::Card) -> Option<u32> {
             return Some(ctl);
         }
     }
-    // Linux libccid 向けフォールバック: IOCTL_SMARTCARD_VENDOR_IFD_EXCHANGE (SCARD_CTL_CODE(1))
+    // Linux libccid fallback: IOCTL_SMARTCARD_VENDOR_IFD_EXCHANGE (SCARD_CTL_CODE(1))
     #[cfg(target_os = "linux")]
     {
         Some(pcsc::ctl_code(1) as u32)
@@ -392,9 +417,9 @@ fn discover_ccid_escape_ioctl(card: &pcsc::Card) -> Option<u32> {
 #[cfg(not(windows))]
 impl DirectEscapeHandle {
     pub(crate) fn connect(reader_name: &str) -> Result<Self, PcscError> {
-        let ctx = guard_pcsc_panic(|| pcsc::Context::establish(pcsc::Scope::User))?;
         let c_name = std::ffi::CString::new(reader_name)
             .map_err(|_| PcscError::InvalidReaderName(reader_name.to_string()))?;
+        let ctx = guard_pcsc_panic(|| pcsc::Context::establish(pcsc::Scope::User))?;
         let card = guard_pcsc_panic(|| {
             ctx.connect(&c_name, pcsc::ShareMode::Direct, pcsc::Protocols::empty())
         })?;
@@ -411,7 +436,7 @@ impl DirectEscapeHandle {
     }
 
     fn control_raw<'a>(&self, apdu: &[u8], rx: &'a mut [u8]) -> Result<&'a [u8], PcscError> {
-        let card = self.card.as_ref().ok_or(PcscError::WatcherClosed)?;
+        let card = self.card.as_ref().ok_or(PcscError::CardDisconnected)?;
         guard_pcsc_panic(|| card.control(self.ctl as _, apdu, rx))
     }
 }
@@ -428,7 +453,6 @@ impl Drop for DirectEscapeHandle {
 }
 
 impl DirectEscapeHandle {
-    /// `IOCTL_CCID_ESCAPE` 経由でコマンドを送受信する（`PROXCARD_TRACE=1` 時のみ 16 進ダンプ）。
     pub(crate) fn control_traced<'a>(
         &self,
         apdu: &[u8],
@@ -438,10 +462,13 @@ impl DirectEscapeHandle {
     }
 }
 
-/// PC/SC 2.01 `Transparent Exchange` (`FF C2 00 01`) のデータオブジェクトを構築する。
+/// Builds a PC/SC 2.01 `Transparent Exchange` (`FF C2 00 01`) APDU containing:
 ///
-/// - `5F 46 04 <timeout_us as u32 LE>`: Timer TLV（動的タイムアウト通知）
-/// - `95 <len> <payload>`: Transceive TLV（先頭 LEN 付き JIS X 6319-4 情報フィールド）
+/// - `5F 46 04 <timeout_us as u32 LE>`: Timer TLV
+/// - `95 <len> <payload>`: Transceive TLV (`LEN`-prefixed JIS X 6319-4 information field)
+///
+/// # Errors
+/// Returns [`PcscError::TransparentSession`] if `payload.len() > 255`.
 pub fn build_transparent_exchange_apdu(
     payload: &[u8],
     timeout_us: u64,
@@ -463,7 +490,7 @@ pub fn build_transparent_exchange_apdu(
     encode_ber_len(payload.len(), &mut data);
     data.extend_from_slice(payload);
 
-    // APDU 構築 (FF C2 00 01 <Lc> <data> <Le=00>)
+    // APDU: FF C2 00 01 <Lc> <data> <Le=00>
     let mut apdu = Vec::with_capacity(5 + data.len() + 3);
     apdu.extend_from_slice(&[0xFF, 0xC2, 0x00, 0x01]);
     if data.len() <= 255 {
@@ -471,7 +498,6 @@ pub fn build_transparent_exchange_apdu(
         apdu.extend_from_slice(&data);
         apdu.push(0x00);
     } else {
-        // Extended APDU
         apdu.push(0x00);
         let lc = (data.len() as u16).to_be_bytes();
         apdu.extend_from_slice(&lc);
@@ -481,7 +507,14 @@ pub fn build_transparent_exchange_apdu(
     Ok(apdu)
 }
 
-/// `Transparent Exchange` レスポンス（BER-TLV + SW1/SW2）から PICC 応答ペイロード（Tag `97`）を抽出する。
+/// Parses a PC/SC 2.01 `Transparent Exchange` response (BER-TLV + SW1/SW2) and extracts
+/// the PICC response payload from Tag `0x97`.
+///
+/// Supports multi-byte BER-TLV tags (including 3+ byte tags with continuation bit `0x80`).
+///
+/// # Errors
+/// Returns [`PcscError::Core`] on non-`9000` APDU status, or [`PcscError::TransparentSession`]
+/// on malformed TLV or reader-reported Tag `0xC0` error.
 pub fn parse_transparent_exchange_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8>, PcscError> {
     let parsed = ResponseApduRef::parse(raw_apdu_rsp)?;
     let data = parsed.into_result()?;
@@ -491,23 +524,9 @@ pub fn parse_transparent_exchange_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8
     let mut error_status: Option<[u8; 3]> = None;
 
     while pos < data.len() {
-        let tag_first = data[pos];
-        pos += 1;
-        let tag: u16 = if (tag_first & 0x1F) == 0x1F {
-            if pos >= data.len() {
-                return Err(PcscError::TransparentSession(
-                    "truncated 2-byte BER-TLV tag".into(),
-                ));
-            }
-            let second = data[pos];
-            pos += 1;
-            u16::from_be_bytes([tag_first, second])
-        } else {
-            u16::from(tag_first)
-        };
-
+        let tag = decode_ber_tag(data, &mut pos)?;
         let len = decode_ber_len(data, &mut pos)?;
-        if pos + len > data.len() {
+        if pos.checked_add(len).is_none_or(|end| end > data.len()) {
             return Err(PcscError::TransparentSession(format!(
                 "BER-TLV value out of bounds for tag 0x{tag:X}"
             )));
@@ -539,7 +558,10 @@ pub fn parse_transparent_exchange_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8
     ))
 }
 
-/// ACS ACR122U / PN532 `InCommunicateThru` 透過 APDU (`FF 00 00 00 <Lc> D4 42 <payload>`) を構築する。
+/// Builds an ACS ACR122U / PN532 `InCommunicateThru` APDU (`FF 00 00 00 <Lc> D4 42 <payload>`).
+///
+/// # Errors
+/// Returns [`PcscError::TransparentSession`] if `payload.len() + 2 > 255`.
 pub fn build_acs_pn532_apdu(payload: &[u8]) -> Result<Vec<u8>, PcscError> {
     let lc = 2 + payload.len();
     if lc > 255 {
@@ -554,7 +576,10 @@ pub fn build_acs_pn532_apdu(payload: &[u8]) -> Result<Vec<u8>, PcscError> {
     Ok(apdu)
 }
 
-/// ACS ACR122U / PN532 `InCommunicateThru` レスポンス (`D5 43 <status> <payload> 90 00`) を解析する。
+/// Parses an ACS ACR122U / PN532 `InCommunicateThru` response (`D5 43 <status> <payload> 90 00`).
+///
+/// # Errors
+/// Returns [`PcscError::Core`] or [`PcscError::TransparentSession`] on invalid header or error status.
 pub fn parse_acs_pn532_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8>, PcscError> {
     let parsed = ResponseApduRef::parse(raw_apdu_rsp)?;
     let data = parsed.into_result()?;
@@ -573,7 +598,10 @@ pub fn parse_acs_pn532_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8>, PcscErro
     Ok(data[3..].to_vec())
 }
 
-/// Sony PaSoRi 独自透過 APDU (`FF FE 00 00 <Lc> <payload>`) を構築する。
+/// Builds a Sony PaSoRi passthrough APDU (`FF FE 00 00 <Lc> <payload>`).
+///
+/// # Errors
+/// Returns [`PcscError::TransparentSession`] if `payload.len() > 255`.
 pub fn build_sony_pasori_apdu(payload: &[u8]) -> Result<Vec<u8>, PcscError> {
     if payload.len() > 255 {
         return Err(PcscError::TransparentSession(format!(
@@ -587,21 +615,57 @@ pub fn build_sony_pasori_apdu(payload: &[u8]) -> Result<Vec<u8>, PcscError> {
     Ok(apdu)
 }
 
-/// Sony PaSoRi 独自透過レスポンス (`<payload> 90 00`) を解析する。
+/// Parses a Sony PaSoRi passthrough response (`<payload> 90 00`).
+///
+/// # Errors
+/// Returns [`PcscError::Core`] on non-`9000` status word or truncated response.
 pub fn parse_sony_pasori_response(raw_apdu_rsp: &[u8]) -> Result<Vec<u8>, PcscError> {
     let parsed = ResponseApduRef::parse(raw_apdu_rsp)?;
     Ok(parsed.into_result()?.to_vec())
 }
 
-/// リーダー名から `FF C2` 非対応時のフォールバック戦略を推定する。
+/// Infers the fallback Type F dialect from a PC/SC reader name when `FF C2` is rejected.
 pub fn infer_fallback_strategy(reader_name: &str) -> ActiveTypeFStrategy {
     let lower = reader_name.to_ascii_lowercase();
     if lower.contains("acr122") || lower.contains("pn532") || lower.contains("acs") {
         ActiveTypeFStrategy::AcsPn532
     } else {
-        // Sony PaSoRi (RC-S380 / RC-S370 等) およびその他国内リーダー向けデフォルトフォールバック
         ActiveTypeFStrategy::SonyPasori
     }
+}
+
+fn decode_ber_tag(data: &[u8], pos: &mut usize) -> Result<u32, PcscError> {
+    if *pos >= data.len() {
+        return Err(PcscError::TransparentSession(
+            "truncated BER-TLV tag".into(),
+        ));
+    }
+    let first = data[*pos];
+    *pos += 1;
+    let mut tag = u32::from(first);
+    if (first & 0x1F) == 0x1F {
+        let mut extra = 0usize;
+        loop {
+            if *pos >= data.len() {
+                return Err(PcscError::TransparentSession(
+                    "truncated multi-byte BER-TLV tag".into(),
+                ));
+            }
+            if extra >= 3 {
+                return Err(PcscError::TransparentSession(
+                    "BER-TLV tag exceeds 4 bytes".into(),
+                ));
+            }
+            let b = data[*pos];
+            *pos += 1;
+            tag = (tag << 8) | u32::from(b);
+            extra += 1;
+            if (b & 0x80) == 0 {
+                break;
+            }
+        }
+    }
+    Ok(tag)
 }
 
 fn encode_ber_len(len: usize, out: &mut Vec<u8>) {

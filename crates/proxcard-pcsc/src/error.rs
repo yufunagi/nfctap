@@ -1,39 +1,43 @@
-//! `proxcard-pcsc` のエラー型定義。
+//! Error types for `proxcard-pcsc`.
 
 use proxcard_core::CoreError;
 use proxcard_core::iso7816::ApduError;
 use proxcard_core::type_f::TypeFError;
 use thiserror::Error;
 
-/// PC/SC トランスポートおよび高レベルカード操作の統合エラー型。
+/// Unified error type for PC/SC transport and high-level card operations.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum PcscError {
-    /// OS の PC/SC サービス（WinSCard / pcsc-lite / CryptoTokenKit）エラー。
+    /// OS PC/SC service error (WinSCard / pcsc-lite / CryptoTokenKit).
     #[error("PC/SC error: {0}")]
     Pcsc(#[from] pcsc::Error),
 
-    /// OS デバイスドライバ固有のエラーコード（例: Win32 `0x16` `ERROR_BAD_COMMAND` 等）。
+    /// Raw OS smart card driver error code (e.g. Win32 `0x16` `ERROR_BAD_COMMAND`).
     #[error("OS smart card device error (code=0x{code:08X})")]
     DeviceError { code: u32 },
 
-    /// プロトコル層（`proxcard-core`）のエラー。
+    /// Protocol error from `proxcard-core`.
     #[error(transparent)]
     Core(#[from] CoreError),
 
-    /// Transparent Session 制御・TLV 解析エラー。
+    /// Transparent Session control or BER-TLV framing error.
     #[error("transparent session error: {0}")]
     TransparentSession(String),
 
-    /// リーダー名に NUL バイトが含まれる等の文字列変換エラー。
+    /// Reader name contains an interior NUL byte or cannot be converted for PC/SC.
     #[error("invalid reader name: {0}")]
     InvalidReaderName(String),
 
-    /// 暗号学的乱数生成（TNE ノンス等）に失敗。
+    /// Cryptographic random number generation failure (e.g. TNE nonce).
     #[error("random number generation failed: {0}")]
     Rng(String),
 
-    /// カードが接続前に離脱した、または監視スレッドが終了した。
+    /// Card or transparent session handle has already been disconnected or closed.
+    #[error("card or session handle is disconnected")]
+    CardDisconnected,
+
+    /// Background watcher thread has stopped.
     #[error("watcher closed")]
     WatcherClosed,
 }
@@ -53,6 +57,7 @@ impl From<ApduError<PcscError>> for PcscError {
         match err {
             ApduError::Core(c) => Self::Core(c),
             ApduError::Transport(t) => t,
+            other => Self::TransparentSession(other.to_string()),
         }
     }
 }

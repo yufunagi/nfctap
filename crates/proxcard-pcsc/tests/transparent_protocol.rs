@@ -126,3 +126,31 @@ fn parse_ccid_escape_ioctl_handles_valid_and_malformed_tlvs() {
     let bad_len = [0x13, 0x02, 0x42, 0x33, 0x13, 0x04, 0x42, 0x00, 0x00, 0x01];
     assert_eq!(parse_ccid_escape_ioctl(&bad_len), Some(0x4200_0001));
 }
+
+#[test]
+fn transparent_exchange_handles_3byte_ber_tlv_tags_and_malformed_inputs() {
+    // 3-byte BER-TLV tag (5F 81 01, length 2, value AA BB) followed by Tag 97 response
+    let rsp_with_3byte_tag = [
+        0x5F, 0x81, 0x01, 0x02, 0xAA, 0xBB, // 3-byte tag skipped cleanly
+        0x97, 0x03, 0x03, 0x01, 0xCC, // Tag 0x97 payload
+        0x90, 0x00, // SW=9000
+    ];
+    let extracted = parse_transparent_exchange_response(&rsp_with_3byte_tag).unwrap();
+    assert_eq!(extracted, vec![0x03, 0x01, 0xCC]);
+
+    // Truncated multi-byte tag (continuation bit set on last byte)
+    let trunc_tag = [0x5F, 0x81, 0x90, 0x00];
+    assert!(parse_transparent_exchange_response(&trunc_tag).is_err());
+
+    // Invalid BER length (0x83 = 3-byte length, unsupported)
+    let bad_ber_len = [0x97, 0x83, 0x00, 0x00, 0x01, 0xAA, 0x90, 0x00];
+    assert!(parse_transparent_exchange_response(&bad_ber_len).is_err());
+
+    // Out-of-bounds TLV value length
+    let oob_value = [0x97, 0x10, 0xAA, 0xBB, 0x90, 0x00];
+    assert!(parse_transparent_exchange_response(&oob_value).is_err());
+
+    // Missing tag 0x97 (only OK status 0xC0)
+    let missing_97 = [0xC0, 0x03, 0x00, 0x90, 0x00, 0x90, 0x00];
+    assert!(parse_transparent_exchange_response(&missing_97).is_err());
+}

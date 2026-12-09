@@ -95,7 +95,7 @@ async fn main() -> Result<(), proxcard::Error> {
         }
     }
 
-    drop(watcher);
+    watcher.shutdown().await;
     println!("\nExited cleanly.");
     Ok(())
 }

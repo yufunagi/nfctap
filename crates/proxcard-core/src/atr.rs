@@ -1,18 +1,18 @@
-//! PC/SC Part 3（Section 3.1.3.2.3.1）準拠の ATR パーサおよびカード種別自動判別。
+//! PC/SC Part 3 (Section 3.1.3.2.3.1) ATR parser and card-kind classification.
 
-/// PC/SC リーダーから返却された ATR に基づくカード種別分類。
+/// High-level card classification derived from a PC/SC ATR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CardKind {
-    /// Type F（JIS X 6319-4 / FeliCa）
+    /// Type F (JIS X 6319-4 / FeliCa).
     TypeF,
-    /// Type A メモリカード（MIFARE Classic / Ultralight / NTAG 等）
+    /// Type A storage/memory card (MIFARE Classic / Ultralight / NTAG / Topaz).
     TypeAMemory,
-    /// ISO/IEC 7816-4 準拠カード（ISO 14443-4 Type A / Type B / 接触型スマートカード）
+    /// ISO/IEC 7816-4 card (ISO 14443-4 Type A / Type B or contact smart card).
     Iso7816,
 }
 
-/// PC/SC Part 3 Registered Application Provider Identifier (`A0 00 00 03 06`) によるストレージカード詳細。
+/// Storage card subtype identified via the PC/SC Part 3 RID (`A0 00 00 03 06`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StorageCardType {
@@ -25,37 +25,49 @@ pub enum StorageCardType {
     Unknown { standard: u8, card_name: u16 },
 }
 
-/// ATR 解析結果。
+/// Result of parsing a PC/SC ATR byte sequence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtrInfo {
     pub kind: CardKind,
     pub storage_card: Option<StorageCardType>,
 }
 
-/// PC/SC Workgroup Registered Application Provider Identifier (RID)。
+/// PC/SC Workgroup Registered Application Provider Identifier (RID).
 const PCSC_RID: [u8; 5] = [0xA0, 0x00, 0x00, 0x03, 0x06];
 
-/// PC/SC Part 3 規格に基づいて ATR バイト列を解析し、カード種別を判別する。
+/// PC/SC Part 3 Standard byte (`SS`): ISO 14443A Part 3.
+const STD_ISO14443A_PART3: u8 = 0x03;
+/// PC/SC Part 3 Standard byte (`SS`): FeliCa.
+const STD_FELICA: u8 = 0x11;
+
+/// PC/SC Part 3 Card Name (`NN`, big-endian) identifiers.
+const CARD_NAME_MIFARE_CLASSIC_1K: u16 = 0x0001;
+const CARD_NAME_MIFARE_CLASSIC_4K: u16 = 0x0002;
+const CARD_NAME_MIFARE_ULTRALIGHT: u16 = 0x0003;
+const CARD_NAME_MIFARE_MINI: u16 = 0x0026;
+const CARD_NAME_TOPAZ_JEWEL: u16 = 0x003A;
+const CARD_NAME_FELICA: u16 = 0x003B;
+
+/// Parses a PC/SC Part 3 ATR and classifies the card type.
 ///
-/// - Historical Bytes 内に PC/SC RID (`A0 00 00 03 06`) が含まれる場合、続く `SS`（Standard）と
-///   `NN`（2 バイト BE Card Name）から Type F（`SS == 0x11` または `NN == 0x003B`）や
-///   Type A メモリカード（`SS == 0x03` / MIFARE / NTAG）を識別する。
-/// - RID が含まれない場合（T=CL 対応 ISO 14443-4 Type A / Type B カードや接触型 IC カード）は
-///   [`CardKind::Iso7816`] と判定する。
+/// - When the PC/SC RID (`A0 00 00 03 06`) is present in the historical bytes, the
+///   following standard (`SS`) and 2-byte big-endian card name (`NN`) determine whether
+///   the card is Type F (`SS == 0x11` or `NN == 0x003B`) or a Type A memory tag.
+/// - Otherwise (T=CL ISO 14443-4 Type A/B or contact smart cards), returns
+///   [`CardKind::Iso7816`].
 pub fn parse_atr(atr: &[u8]) -> AtrInfo {
-    // PC/SC Part 3 Storage Card ATR 内の RID "A0 00 00 03 06" を探索
     if let Some(pos) = find_subslice(atr, &PCSC_RID) {
         let after = pos + PCSC_RID.len();
         if atr.len() >= after + 3 {
             let standard = atr[after];
             let card_name = u16::from_be_bytes([atr[after + 1], atr[after + 2]]);
             let storage = match (standard, card_name) {
-                (0x11, _) | (_, 0x003B) => StorageCardType::FeliCa,
-                (_, 0x0001) => StorageCardType::MifareClassic1K,
-                (_, 0x0002) => StorageCardType::MifareClassic4K,
-                (_, 0x0003) => StorageCardType::MifareUltralightOrNtag,
-                (_, 0x0026) => StorageCardType::MifareMini,
-                (_, 0x003A) => StorageCardType::TopazJewel,
+                (STD_FELICA, _) | (_, CARD_NAME_FELICA) => StorageCardType::FeliCa,
+                (_, CARD_NAME_MIFARE_CLASSIC_1K) => StorageCardType::MifareClassic1K,
+                (_, CARD_NAME_MIFARE_CLASSIC_4K) => StorageCardType::MifareClassic4K,
+                (_, CARD_NAME_MIFARE_ULTRALIGHT) => StorageCardType::MifareUltralightOrNtag,
+                (_, CARD_NAME_MIFARE_MINI) => StorageCardType::MifareMini,
+                (_, CARD_NAME_TOPAZ_JEWEL) => StorageCardType::TopazJewel,
                 _ => StorageCardType::Unknown {
                     standard,
                     card_name,
@@ -68,7 +80,10 @@ pub fn parse_atr(atr: &[u8]) -> AtrInfo {
                 | StorageCardType::MifareUltralightOrNtag
                 | StorageCardType::MifareMini
                 | StorageCardType::TopazJewel => CardKind::TypeAMemory,
-                StorageCardType::Unknown { standard: 0x03, .. } => CardKind::TypeAMemory,
+                StorageCardType::Unknown {
+                    standard: STD_ISO14443A_PART3,
+                    ..
+                } => CardKind::TypeAMemory,
                 StorageCardType::Unknown { .. } => CardKind::Iso7816,
             };
             return AtrInfo {

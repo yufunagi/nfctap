@@ -1,21 +1,21 @@
 //! # `proxcard`
 //!
-//! コマンドバイトやエンディアン、ブロックリストのビット構成を一切意識せずに
-//! **JIS X 6319-4:2026（Type F）** および **ISO/IEC 7816-4 / Type A・B** カードを統一的に扱える
-//! クロスプラットフォーム高水準 NFC ライブラリ。
+//! Cross-platform Rust library for NFC and contactless smart cards over PC/SC, supporting
+//! **JIS X 6319-4:2026 (Type F / FeliCa)**, **ISO/IEC 7816-4 (Type A / Type B)**, and
+//! **PC/SC Part 3 Type A memory tags (NTAG / MIFARE)**.
 //!
-//! ## クレート構成
-//! - [`core`] (`proxcard-core`): `#![no_std]`（`alloc` 任意）の Pure Rust プロトコル層
-//! - [`pcsc`] (`proxcard-pcsc`): Windows / Linux / macOS PC/SC トランスポート層および同期・非同期 `Watcher`
-//! - `proxcard`（本クレート）: 上記を統合し [`prelude`] を提供するファサードクレート
+//! ## Workspace Crates
+//! - [`core`] (`proxcard-core`): `#![no_std]` (`alloc` optional) Pure Rust protocol layer
+//! - [`pcsc`] (`proxcard-pcsc`): Windows / Linux / macOS PC/SC transport and watchers
+//! - `proxcard` (this crate): Unified facade re-exporting both crates and [`prelude`]
 //!
-//! ## Feature フラグ
-//! | Feature | デフォルト | 説明 |
+//! ## Feature Flags
+//! | Feature | Default | Description |
 //! |---|---|---|
-//! | `tokio` | 有効 | `tokio` / `futures_core::Stream` 対応の [`AsyncWatcher`] を有効化 |
-//! | `tracing` | 無効 | APDU / CCID 送受信および監視イベントの `tracing` 構造化ログを有効化 |
+//! | `tokio` | Enabled | Enables [`AsyncWatcher`] (`tokio` + `futures_core::Stream`). |
+//! | `tracing` | Disabled | Enables structured `tracing` logs for APDU/CCID frames and watcher events. |
 //!
-//! ## クイックスタート
+//! ## Quick Start
 //! ```no_run
 //! use proxcard::prelude::*;
 //!
@@ -58,13 +58,13 @@ pub use proxcard_pcsc::{
     connect_reader, list_readers,
 };
 
-/// 利用頻度の高い型をまとめてインポートするためのプレリュード。
+/// Commonly used types and functions for `proxcard` applications.
 pub mod prelude {
     pub use proxcard_core::atr::{AtrInfo, CardKind, StorageCardType, parse_atr};
     pub use proxcard_core::error::{
         CoreError, ErrorBlockLocation, Iso7816StatusError, StatusCodeKind, StatusFlagError,
     };
-    pub use proxcard_core::iso7816::{CommandApdu, Iso7816Card};
+    pub use proxcard_core::iso7816::{CommandApdu, Iso7816Card, PinStatus};
     pub use proxcard_core::type_a::{MifareKeyType, TypeAMemoryCard};
     pub use proxcard_core::type_f::{
         AccessControl, AccessMode, Aes128Auth, AnnexBCipherAdapter, AnnexBCipherCore, AttrBitRate,

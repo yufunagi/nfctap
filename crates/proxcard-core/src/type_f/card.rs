@@ -1,6 +1,6 @@
-//! 高レベル Type F（JIS X 6319-4:2026）カード API および Typestate 暗号セッション。
+//! High-level Type F (JIS X 6319-4:2026) card API and typestate encrypted session.
 //!
-//! `alloc` feature が有効な場合に提供されます。
+//! Available when the `alloc` feature is enabled.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -35,13 +35,13 @@ use super::types::{
     WakeupResponse,
 };
 
-/// `TypeFCard::read_blocks` が 1 回の `Read` コマンドで読み出すデフォルトの安全なブロック数上限。
+/// Default safe block count per `Read` command used by [`TypeFCard::read_blocks`].
 ///
-/// 多くの実機 Type F カード（交通系 IC カード等）で 1 回あたり 4 ブロックまでが保証されているため、
-/// 4 ブロックを安全な既定値としています。
+/// Most Type F cards guarantee at least 4 blocks per single `Read` command.
+/// Larger requests are automatically split into chunks of this size.
 pub const DEFAULT_READ_CHUNK_SIZE: usize = 4;
 
-/// Type F 高レベル操作のエラー型（プロトコルエラー + 下位トランスポートエラー）。
+/// Combined protocol and transport error type for Type F card operations.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum TypeFError<E> {
@@ -51,29 +51,29 @@ pub enum TypeFError<E> {
     Transport(E),
 }
 
-/// Type F 透過フレーム送受信トランスポートトレイト。
+/// Transparent frame transport trait for Type F (JIS X 6319-4) cards.
 ///
-/// `frame` は先頭 `LEN` を含む JIS X 6319-4 情報フィールド（最大 255 バイト）。
-/// `timeout_us` は応答時間記述子または規格固定値から算出された最大応答時間（µs）。
+/// `frame` is a `LEN`-prefixed JIS X 6319-4 information field (up to 255 bytes).
+/// `timeout_us` is the maximum response timeout in microseconds.
 pub trait TypeFTransport {
     type Error;
 
     fn transceive(&mut self, frame: &[u8], timeout_us: u64) -> Result<Vec<u8>, Self::Error>;
 }
 
-/// `ATTR` レスポンス（所有権付き）。
+/// Owned `ATTR` response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttrResponse {
     pub header: AttrResponseHeader,
     pub infr: Vec<u8>,
 }
 
-/// TNE 近接検証の実行オプション。
+/// Options controlling Annex G TNE proximity verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TneOptions {
-    /// G.2.6 ステップ a (`TNE_Capability`) を実行するか（デフォルト: `true`）。
+    /// Whether to run step a (`TNE_Capability`; default: `true`).
     pub check_capability: bool,
-    /// G.2.6 ステップ d (`TNE_TimingExchange`) を実行するか（デフォルト: `true`）。
+    /// Whether to run step d (`TNE_TimingExchange`; default: `true`).
     pub exchange_timing: bool,
 }
 
@@ -86,10 +86,10 @@ impl Default for TneOptions {
     }
 }
 
-/// JIS X 6319-4:2026 高レベル Type F カードハンドル（モード 0）。
+/// Type F (JIS X 6319-4:2026) card handle in Mode 0 (plaintext).
 ///
-/// 相互認証を行うと借用ベースの [`SecureTypeFCard`]（モード 2 / モード 2 New）へ遷移し、
-/// 暗号セッション中に平文 `Read` / `Write` が誤って呼ばれることをコンパイル時に防止します。
+/// Mutual authentication borrows this handle into [`SecureTypeFCard`] (Mode 2 / Mode 2 New),
+/// preventing accidental plaintext `Read`/`Write` calls while an encrypted session is active.
 #[derive(Debug)]
 pub struct TypeFCard<T> {
     transport: T,
@@ -98,7 +98,7 @@ pub struct TypeFCard<T> {
 }
 
 impl<T> TypeFCard<T> {
-    /// 未捕捉状態のカードハンドルを作成する（`poll` または `wakeup` で PICC 識別子を取得する）。
+    /// Creates an unpolled card handle (call `poll` or `wakeup` to capture the PICC ID).
     pub const fn new(transport: T) -> Self {
         Self {
             transport,
@@ -107,7 +107,7 @@ impl<T> TypeFCard<T> {
         }
     }
 
-    /// 既知の PICC 識別子・応答時間記述子でカードハンドルを作成する。
+    /// Creates a card handle with a known PICC identifier and response time descriptor.
     pub const fn with_identity(
         transport: T,
         picc_id: PiccId,
@@ -163,7 +163,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // 捕捉・状態遷移制御（REQ / WUP / HLT / ATTR）
     // ------------------------------------------------------------------------
 
-    /// `REQ` コマンド（`0x00`）で PICC を捕捉し、PICC 識別子と応答時間記述子を内部保持する。
+    /// Polls a PICC via `REQ` (`0x00`) and stores its PICC ID and response time descriptor.
     pub fn poll(
         &mut self,
         system_code: impl Into<SystemCode>,
@@ -179,7 +179,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(parsed)
     }
 
-    /// `WUP` コマンド（`0xD604`）で HALT 状態の PICC を復帰させる。
+    /// Wakes a halted PICC via `WUP` (`0xD604`, 1 time slot).
     pub fn wakeup(
         &mut self,
         system_code: impl Into<SystemCode>,
@@ -187,7 +187,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.wakeup_with_slot(system_code, TimeSlot::Slots1)
     }
 
-    /// タイムスロット数を指定して `WUP` コマンド（`0xD604`）を実行する。
+    /// Wakes a halted PICC via `WUP` (`0xD604`) with an explicit time-slot count.
     pub fn wakeup_with_slot(
         &mut self,
         system_code: impl Into<SystemCode>,
@@ -202,7 +202,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(parsed)
     }
 
-    /// `HLT` コマンド（`0xD602`）で PICC を HALT 状態へ遷移させる。
+    /// Transitions the PICC to HALT state via `HLT` (`0xD602`).
     pub fn halt(&mut self) -> Result<(), TypeFError<T::Error>> {
         let picc_id = self.require_picc_id()?;
         let mut buf = [0u8; 16];
@@ -212,7 +212,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(())
     }
 
-    /// `ATTR` コマンド（`0xD600`）で ISO/IEC 14443-4 上位層プロトコルを活性化する。
+    /// Activates ISO/IEC 14443-4 higher-layer protocol via `ATTR` (`0xD600`).
     pub fn activate_iso14443_4(
         &mut self,
         params: &AttrParams<'_>,
@@ -232,9 +232,9 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // 状態確認（RequestService / RequestResponse）
     // ------------------------------------------------------------------------
 
-    /// `RequestService` コマンド（`0x02`）でエリア／サービスの存在と鍵バージョンを取得する。
+    /// Queries area/service existence and key versions via `RequestService` (`0x02`).
     ///
-    /// 存在しないファイル（応答 `0xFFFF`）は `None` として返される。
+    /// Absent files (`0xFFFF`) are returned as `None`.
     pub fn exists_services(
         &mut self,
         files: &[u16],
@@ -255,7 +255,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(out)
     }
 
-    /// `RequestResponse` コマンド（`0x04`）で PICC の現在モード（Mode 0 / 1 / 2）を取得する。
+    /// Queries the current PICC mode via `RequestResponse` (`0x04`).
     pub fn current_mode(&mut self) -> Result<PiccMode, TypeFError<T::Error>> {
         let picc_id = self.require_picc_id()?;
         let mut buf = [0u8; 16];
@@ -264,13 +264,13 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_request_response(&rsp, Some(picc_id))?)
     }
 
-    /// `Search Service Code` コマンド（`0x0A`）で指定インデックスのエリア／サービスコードを取得する。
+    /// Queries a single area/service entry at `index` via `Search Service Code` (`0x0A`).
     ///
-    /// カードが終端（`0xFFFF`）を返した場合は `Ok(None)` を返します。
+    /// Returns `Ok(None)` when the card signals end-of-table (`0xFFFF`).
     ///
     /// # Errors
-    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
-    /// - レスポンス形式不正またはトランスポートエラー時
+    /// - `CoreError::InvalidParameter` if the card has not been polled yet
+    /// - Malformed response frame or transport failure
     pub fn search_service_code(
         &mut self,
         index: u16,
@@ -282,14 +282,14 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_search_service_code_response(&rsp, Some(picc_id))?)
     }
 
-    /// `Search Service Code`（`0x0A`）をインデックス `0` から終端（`0xFFFF`）まで繰り返し実行し、
-    /// カード内の全エリア・サービスコードを列挙する。
+    /// Enumerates all area and service entries via `Search Service Code` (`0x0A`) from index `0`
+    /// until end-of-table (`0xFFFF`).
     ///
-    /// 無限ループ防止のため最大 1024 エントリで打ち切ります。
+    /// Capped at 1024 entries to guard against malformed cards.
     ///
     /// # Errors
-    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
-    /// - 通信途中でトランスポートエラーまたは不正レスポンスが発生した場合
+    /// - `CoreError::InvalidParameter` if the card has not been polled yet
+    /// - Transport failure or malformed response during enumeration
     pub fn list_services(&mut self) -> Result<Vec<SearchServiceEntry>, TypeFError<T::Error>> {
         const MAX_ENTRIES: u16 = 1024;
         let mut entries = Vec::new();
@@ -302,11 +302,11 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(entries)
     }
 
-    /// `Request System Code` コマンド（`0x0C`）でカード内の全システムコード一覧を取得する。
+    /// Queries all system codes on the card via `Request System Code` (`0x0C`).
     ///
     /// # Errors
-    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
-    /// - カードが `0x0C` 非対応またはトランスポートエラー時
+    /// - `CoreError::InvalidParameter` if the card has not been polled yet
+    /// - Card does not support `0x0C` or transport failure
     pub fn request_system_codes(&mut self) -> Result<Vec<SystemCode>, TypeFError<T::Error>> {
         let picc_id = self.require_picc_id()?;
         let mut buf = [0u8; 16];
@@ -321,15 +321,15 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // 非暗号読み書き（Read / Write）＋加減算ヘルパー
     // ------------------------------------------------------------------------
 
-    /// 単一サービスから指定ブロック番号群を 1 回の `Read` コマンドで読み出す（送信前アクセス制御バリデーションあり）。
+    /// Reads blocks from a single service in one `Read` (`0x06`) command with pre-flight access validation.
     ///
-    /// 多数のブロックを安全に分割読出ししたい場合は [`Self::read_blocks`] または
-    /// [`Self::read_blocks_chunked`] を使用してください。
+    /// For larger block lists, prefer [`Self::read_blocks`] or
+    /// [`Self::read_blocks_chunked`].
     ///
     /// # Errors
-    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
-    /// - 指定サービスが非暗号読出し不可の場合（`CoreError::AccessDenied`）
-    /// - PICC がステータスエラーを返した場合（`CoreError::PiccStatus`）やトランスポートエラー時
+    /// - `CoreError::InvalidParameter` if the card has not been polled yet
+    /// - `CoreError::InvalidAccessControl` if the service does not permit plaintext read
+    /// - `CoreError::StatusFlag` or transport failure
     pub fn read(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -340,15 +340,15 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.read_unchecked(svc, blocks)
     }
 
-    /// 単一サービスから任意個数のブロックを安全なチャンクサイズ（[`DEFAULT_READ_CHUNK_SIZE`] = 4 ブロック）へ
-    /// 自動分割して読み出し、結果を連結して返す。
+    /// Reads arbitrarily many blocks from a single service, automatically chunking into
+    /// [`DEFAULT_READ_CHUNK_SIZE`] (4) blocks per command.
     ///
-    /// `blocks` が空の場合はコマンドを送信せず空の `Vec` を返します。
+    /// Returns an empty `Vec` without transmitting if `blocks` is empty.
     ///
     /// # Errors
-    /// - 事前に PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
-    /// - 指定サービスが非暗号読出し不可の場合（`CoreError::AccessDenied`）
-    /// - 分割送信中のいずれかで PICC ステータスエラーまたはトランスポートエラーが発生した場合
+    /// - `CoreError::InvalidParameter` if the card has not been polled yet
+    /// - `CoreError::InvalidAccessControl` if the service does not permit plaintext read
+    /// - `CoreError::StatusFlag` or transport failure on any chunk
     pub fn read_blocks(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -357,12 +357,12 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.read_blocks_chunked(service_code, blocks, DEFAULT_READ_CHUNK_SIZE)
     }
 
-    /// 1 回の `Read` コマンドあたりの最大ブロック数 `chunk_size` を指定して、
-    /// 任意個数のブロックを自動分割読出しして連結する。
+    /// Reads arbitrarily many blocks from a single service using an explicit `chunk_size`.
+    ///
     ///
     /// # Errors
-    /// - `chunk_size == 0` の場合（`CoreError::InvalidParameter`）
-    /// - その他 [`Self::read_blocks`] と同様のプロトコル／トランスポートエラー時
+    /// - `CoreError::InvalidParameter` if `chunk_size == 0`
+    /// - Any protocol or transport error as in [`Self::read_blocks`]
     pub fn read_blocks_chunked(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -385,7 +385,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(out)
     }
 
-    /// 事前アクセス制御バリデーションを省略して単一サービスから読み出す（試験・特殊カード向け）。
+    /// Reads blocks from a single service without pre-flight access control validation.
     pub fn read_unchecked(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -400,7 +400,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.read_raw(&[svc], &elems)
     }
 
-    /// 複数サービス横断の `Read` バッチビルダーを開始する。
+    /// Starts a multi-service `Read` batch builder.
     pub fn read_batch(&mut self) -> ReadBatch<'_, T> {
         ReadBatch {
             card: self,
@@ -430,7 +430,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(out)
     }
 
-    /// 単一サービスへ指定ブロック群を書き込む（送信前アクセス制御バリデーションあり）。
+    /// Writes blocks to a single service in one `Write` (`0x08`) command with access validation.
     pub fn write(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -443,7 +443,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.write_unchecked(svc, blocks)
     }
 
-    /// 事前アクセス制御バリデーションを省略して単一サービスへ書き込む（試験・特殊カード向け）。
+    /// Writes blocks to a single service without pre-flight access control validation.
     pub fn write_unchecked(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -458,7 +458,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.write_raw(&[svc], &elems, &data)
     }
 
-    /// 複数サービス横断・同時性保証付き `Write` バッチビルダーを開始する。
+    /// Starts a multi-service atomic `Write` batch builder.
     pub fn write_batch(&mut self) -> WriteBatch<'_, T> {
         WriteBatch {
             card: self,
@@ -488,7 +488,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(())
     }
 
-    /// 加減算アクセスブロック（16 バイト）を読み出し、型安全な [`PurseBlock`] へデコードする。
+    /// Reads a 16-byte purse block and decodes it into a [`PurseBlock`].
     pub fn read_purse(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -505,10 +505,17 @@ impl<T: TypeFTransport> TypeFCard<T> {
             }
         }
         let blocks = self.read(svc, &[block])?;
-        Ok(PurseBlock::from_bytes(blocks[0]))
+        let first = blocks
+            .first()
+            .copied()
+            .ok_or(CoreError::InvalidFrameLength {
+                expected: 1,
+                actual: 0,
+            })?;
+        Ok(PurseBlock::from_bytes(first))
     }
 
-    /// 加減算サービスの指定ブロックから `amount` を減算する（9.5.4.3）。
+    /// Decrements a purse block by `amount` (Section 9.5.4.3).
     pub fn decrement(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -522,9 +529,9 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.write_raw(&[svc], &[BlockElement::new(0, block)], &[payload])
     }
 
-    /// 戻入れ及び減算サービスの指定ブロックに対し、直前の減算額の範囲内で `amount` を戻入れ（加算）する（9.5.4.4）。
+    /// Applies a cashback (add) of `amount` to a purse block within the previous decrement (Section 9.5.4.4).
     ///
-    /// ブロックエレメントのアクセスモード `b"001"`（戻入れ）を自動設定する。
+    /// Automatically sets the cashback access mode (`0b001`) on the block element.
     pub fn cashback(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -543,8 +550,8 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // 相互認証（Mode 0 -> Mode 2 / Mode 2 New）
     // ------------------------------------------------------------------------
 
-    /// 従来方式（`Authentication1` `0x10` + `Authentication2` `0x12`）で相互認証を行い、
-    /// Mode 2 セッションハンドルを返す。
+    /// Performs legacy mutual authentication (`0x10` + `0x12`) and returns a Mode 2 session.
+    ///
     pub fn authenticate<'a, C: CipherProvider>(
         &'a mut self,
         services: &[u16],
@@ -553,7 +560,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.authenticate_impl::<LegacyAuth, C>(&[], services, cipher)
     }
 
-    /// エリアファイル識別子も含めて従来方式で相互認証を行う。
+    /// Performs legacy mutual authentication including explicit area file identifiers.
     pub fn authenticate_with_areas<'a, C: CipherProvider>(
         &'a mut self,
         areas: &[u16],
@@ -563,8 +570,8 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.authenticate_impl::<LegacyAuth, C>(areas, services, cipher)
     }
 
-    /// AES-128 新方式（`NewAuthentication1` `0x40` + `NewAuthentication2` `0x42`）で相互認証を行い、
-    /// Mode 2 New セッションハンドルを返す。
+    /// Performs AES-128 mutual authentication (`0x40` + `0x42`) and returns a Mode 2 New session.
+    ///
     pub fn authenticate_aes<'a, C: CipherProvider>(
         &'a mut self,
         services: &[u16],
@@ -573,7 +580,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.authenticate_impl::<Aes128Auth, C>(&[], services, cipher)
     }
 
-    /// エリアファイル識別子も含めて AES-128 新方式で相互認証を行う。
+    /// Performs AES-128 mutual authentication including explicit area file identifiers.
     pub fn authenticate_aes_with_areas<'a, C: CipherProvider>(
         &'a mut self,
         areas: &[u16],
@@ -609,12 +616,17 @@ impl<T: TypeFTransport> TypeFCard<T> {
         // Step 1: Authentication1 / NewAuthentication1
         let mut auth1_params = [0u8; MAX_INFO_FIELD_LEN];
         let auth1_params_len = cipher.build_auth1_params(picc_id, &all_files, &mut auth1_params)?;
+        let auth1_slice = auth1_params
+            .get(..auth1_params_len)
+            .ok_or(CoreError::Crypto(
+                "build_auth1_params returned out-of-bounds length",
+            ))?;
         let mut frame = [0u8; MAX_INFO_FIELD_LEN];
         let frame_len = encode_authentication1(
             S::CMD_AUTH1,
             picc_id,
             S::AUTH_DESCRIPTOR,
-            &auth1_params[..auth1_params_len],
+            auth1_slice,
             &mut frame,
         )?;
         let rsp1 = self.send(
@@ -629,12 +641,12 @@ impl<T: TypeFTransport> TypeFCard<T> {
         let mut auth2_params = [0u8; MAX_INFO_FIELD_LEN];
         let auth2_params_len =
             cipher.verify_auth1_and_build_auth2(picc_id, rsp1_params, &mut auth2_params)?;
-        let frame2_len = encode_authentication2(
-            S::CMD_AUTH2,
-            picc_id,
-            &auth2_params[..auth2_params_len],
-            &mut frame,
-        )?;
+        let auth2_slice = auth2_params
+            .get(..auth2_params_len)
+            .ok_or(CoreError::Crypto(
+                "verify_auth1_and_build_auth2 returned out-of-bounds length",
+            ))?;
+        let frame2_len = encode_authentication2(S::CMD_AUTH2, picc_id, auth2_slice, &mut frame)?;
         let rsp2 = self.send(&frame[..frame2_len], CommandTiming::Authentication2)?;
         let rsp2_params = decode_authentication2_response(&rsp2, S::RSP_AUTH2)?;
         let auth2_info = cipher.verify_auth2(picc_id, rsp2_params)?;
@@ -652,7 +664,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // リレー攻撃対策機構（附属書 G: TNE 法）
     // ------------------------------------------------------------------------
 
-    /// `TNE_Capability` (`0xD610`) を実行し、TNE 対応状況を確認する。
+    /// Queries TNE capability via `TNE_Capability` (`0xD610`).
     pub fn tne_capability(&mut self) -> Result<TneCapability, TypeFError<T::Error>> {
         let picc_id = self.require_picc_id()?;
         let mut buf = [0u8; 16];
@@ -661,7 +673,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_tne_capability_response(&rsp, Some(picc_id))?)
     }
 
-    /// `TNE_Activation` (`0xD612`) を実行し、PICC の TNE 機能を活性化する。
+    /// Activates TNE on the PICC via `TNE_Activation` (`0xD612`).
     pub fn tne_activation(&mut self) -> Result<TneActivation, TypeFError<T::Error>> {
         let picc_id = self.require_picc_id()?;
         let mut buf = [0u8; 16];
@@ -670,7 +682,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_tne_activation_response(&rsp, Some(picc_id))?)
     }
 
-    /// `TNE_NonceExchange` (`0xD614`) を実行する（最大応答時間は正誤票に基づき固定 `65,535 µs`）。
+    /// Exchanges nonces via `TNE_NonceExchange` (`0xD614`, fixed 65,535 µs timeout per errata).
     pub fn tne_nonce_exchange(
         &mut self,
         pcd_nonce: [u8; 4],
@@ -682,7 +694,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_tne_nonce_exchange_response(&rsp, Some(picc_id))?)
     }
 
-    /// `TNE_TimingExchange` (`0xD616`) を実行し、PICC 応答時間（µs）を取得する。
+    /// Exchanges timing measurements via `TNE_TimingExchange` (`0xD616`), returning PICC time (µs).
     pub fn tne_timing_exchange(
         &mut self,
         pcd_response_time_us: u16,
@@ -694,10 +706,10 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_tne_timing_exchange_response(&rsp, Some(picc_id))?)
     }
 
-    /// 附属書 G.2.6 の TNE 手順を一括実行する（`#![no_std]` 対応：ノンスおよび時間計測クロージャを外部注入）。
+    /// Runs the full Annex G.2.6 TNE proximity sequence with caller-supplied nonce and timing closure.
     ///
-    /// `measure_nonce_exchange` は `TNE_NonceExchange` を実行するクロージャを受け取り、
-    /// その所要時間（µs）と戻り値 `(elapsed_us, Result<[u8; 4], TypeFError<T::Error>>)` を返す。
+    /// `measure_nonce_exchange` executes `tne_nonce_exchange` and returns
+    /// `(elapsed_us, Result<[u8; 4], TypeFError<T::Error>>)`.
     pub fn verify_proximity_with<F>(
         &mut self,
         pcd_nonce: [u8; 4],
@@ -736,7 +748,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
     // 独自コマンド (`0xCA XX`) / 拡張コマンド (`0xD6 XX`)
     // ------------------------------------------------------------------------
 
-    /// 独自コマンド（`0xCA XX`）を生送受信する（10.10）。
+    /// Sends and receives a raw vendor-specific command (`0xCA XX`, Section 10.10).
     pub fn vendor_command(
         &mut self,
         sub_cmd: u8,
@@ -748,7 +760,7 @@ impl<T: TypeFTransport> TypeFCard<T> {
         Ok(decode_vendor_response(&rsp, sub_cmd)?.to_vec())
     }
 
-    /// 拡張コマンド（`0xD6 XX`）を生送受信する（10.11）。
+    /// Sends and receives a raw extended command (`0xD6 XX`, Section 10.11).
     pub fn extended_command(
         &mut self,
         sub_cmd: u8,
@@ -779,7 +791,7 @@ fn intern_service(services: &mut Vec<ServiceCode>, svc: ServiceCode) -> Result<u
     Ok(idx)
 }
 
-/// 複数サービスを横断して 1 回の `Read` コマンドで読み出すビルダー。
+/// Multi-service `Read` batch builder.
 pub struct ReadBatch<'a, T> {
     card: &'a mut TypeFCard<T>,
     services: Vec<ServiceCode>,
@@ -788,13 +800,13 @@ pub struct ReadBatch<'a, T> {
 }
 
 impl<'a, T: TypeFTransport> ReadBatch<'a, T> {
-    /// 送信前のアクセス制御バリデーションを無効化する（試験・特殊カード向け）。
+    /// Disables pre-flight access control validation.
     pub fn unchecked(mut self) -> Self {
         self.validate = false;
         self
     }
 
-    /// 読出し対象のサービスとブロック番号群を追加する。
+    /// Adds a service and block list to the batch.
     pub fn service(
         mut self,
         service_code: impl Into<ServiceCode>,
@@ -811,13 +823,13 @@ impl<'a, T: TypeFTransport> ReadBatch<'a, T> {
         Ok(self)
     }
 
-    /// 登録した全ブロックを 1 回の `Read` コマンドで読み出す。
+    /// Executes the batched `Read` command.
     pub fn execute(self) -> Result<Vec<[u8; 16]>, TypeFError<T::Error>> {
         self.card.read_raw(&self.services, &self.blocks)
     }
 }
 
-/// 複数サービスを横断して 1 回の `Write` コマンド（同時性保証）で書き込むビルダー。
+/// Multi-service atomic `Write` batch builder.
 pub struct WriteBatch<'a, T> {
     card: &'a mut TypeFCard<T>,
     services: Vec<ServiceCode>,
@@ -827,13 +839,13 @@ pub struct WriteBatch<'a, T> {
 }
 
 impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
-    /// 送信前のアクセス制御バリデーションを無効化する（試験・特殊カード向け）。
+    /// Disables pre-flight access control validation.
     pub fn unchecked(mut self) -> Self {
         self.validate = false;
         self
     }
 
-    /// ブロック書込み操作をバッチに追加する。
+    /// Adds a block write to the batch.
     pub fn write(
         mut self,
         service_code: impl Into<ServiceCode>,
@@ -850,7 +862,7 @@ impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
         Ok(self)
     }
 
-    /// サービス識別子リストにのみサービスを登録する（ブロック操作なしで順番を維持したい場合向け）。
+    /// Registers a service identifier without adding a block operation.
     pub fn declare_service(
         mut self,
         service_code: impl Into<ServiceCode>,
@@ -860,7 +872,7 @@ impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
         Ok(self)
     }
 
-    /// 加減算サービスへの減算アクセスをバッチに追加する。
+    /// Adds a purse decrement operation to the batch.
     pub fn decrement(
         mut self,
         service_code: impl Into<ServiceCode>,
@@ -879,7 +891,7 @@ impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
         Ok(self)
     }
 
-    /// 加減算サービスへの戻入れアクセスをバッチに追加する（アクセスモード `b"001"` 自動設定）。
+    /// Adds a purse cashback operation to the batch (sets access mode `0b001`).
     pub fn cashback(
         mut self,
         service_code: impl Into<ServiceCode>,
@@ -902,7 +914,7 @@ impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
         Ok(self)
     }
 
-    /// 登録した全操作を 1 回の `Write` コマンドで同時実行する。
+    /// Executes all queued writes atomically in a single `Write` command.
     pub fn execute(self) -> Result<(), TypeFError<T::Error>> {
         self.card
             .write_raw(&self.services, &self.blocks, &self.data)
@@ -913,11 +925,11 @@ impl<'a, T: TypeFTransport> WriteBatch<'a, T> {
 // Typestate 暗号セッションハンドル（Mode 2 / Mode 2 New）
 // ============================================================================
 
-/// 相互認証完了後の暗号通信セッション（Mode 2 / Mode 2 New）。
+/// Authenticated encrypted session handle (Mode 2 / Mode 2 New).
 ///
-/// `Authentication1` / `NewAuthentication1` 時に渡したサービスリストを保持し、
-/// `SecureRead` / `SecureWrite` / `NewSecureRead` / `NewSecureWrite` のブロックリスト内
-/// サービス順番（0..N）を自動解決する。
+/// Retains the authenticated service list and resolves 0-based service indices
+/// automatically when encoding `SecureRead` / `SecureWrite` block lists.
+///
 pub struct SecureTypeFCard<'a, T, S: AuthScheme, C: CipherProvider> {
     card: &'a mut TypeFCard<T>,
     cipher: &'a mut C,
@@ -927,12 +939,12 @@ pub struct SecureTypeFCard<'a, T, S: AuthScheme, C: CipherProvider> {
 }
 
 impl<'a, T, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a, T, S, C> {
-    /// 相互認証時に PICC から返却された発行情報（IDi / PMi）。
+    /// Issuance metadata (`IDi` / `PMi`) returned during authentication.
     pub const fn auth2_info(&self) -> Auth2Info {
         self.auth2_info
     }
 
-    /// このセッションで認証済みのサービスファイル識別子一覧（順番＝ブロックリストのサービス順番）。
+    /// Service codes authenticated in this session (order matches block-list indices).
     pub fn authenticated_services(&self) -> &[ServiceCode] {
         &self.authenticated_services
     }
@@ -947,7 +959,7 @@ impl<'a, T, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a, T, S, C> {
 }
 
 impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a, T, S, C> {
-    /// 全モード共通コマンド: `RequestService` (`0x02`)。
+    /// Mode-independent command: `RequestService` (`0x02`).
     pub fn exists_services(
         &mut self,
         files: &[u16],
@@ -955,12 +967,12 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         self.card.exists_services(files)
     }
 
-    /// 全モード共通コマンド: `RequestResponse` (`0x04`)。
+    /// Mode-independent command: `RequestResponse` (`0x04`).
     pub fn current_mode(&mut self) -> Result<PiccMode, TypeFError<T::Error>> {
         self.card.current_mode()
     }
 
-    /// 全モード共通コマンド: TNE 近接検証。
+    /// Mode-independent command: Annex G TNE proximity verification.
     pub fn verify_proximity_with<F>(
         &mut self,
         pcd_nonce: [u8; 4],
@@ -974,7 +986,7 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
             .verify_proximity_with(pcd_nonce, options, measure_nonce_exchange)
     }
 
-    /// 単一サービスから暗号化読出し（`SecureRead` / `NewSecureRead`）を行う。
+    /// Reads blocks over the encrypted channel (`SecureRead` / `NewSecureRead`).
     pub fn secure_read(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -991,7 +1003,7 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         self.secure_read_raw(&elems)
     }
 
-    /// 複数サービス横断の `SecureRead` / `NewSecureRead` バッチビルダーを開始する。
+    /// Starts a multi-service `SecureRead` / `NewSecureRead` batch builder.
     pub fn secure_read_batch(&mut self) -> SecureReadBatch<'_, 'a, T, S, C> {
         SecureReadBatch {
             session: self,
@@ -1010,9 +1022,11 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         let cipher_len = self
             .cipher
             .encrypt_command_params(&plain_req[..plain_len], &mut cipher_req)?;
+        let cipher_slice = cipher_req.get(..cipher_len).ok_or(CoreError::Crypto(
+            "encrypt_command_params returned out-of-bounds length",
+        ))?;
         let mut frame = [0u8; MAX_INFO_FIELD_LEN];
-        let frame_len =
-            encode_secure_command_frame(S::CMD_SECURE_READ, &cipher_req[..cipher_len], &mut frame)?;
+        let frame_len = encode_secure_command_frame(S::CMD_SECURE_READ, cipher_slice, &mut frame)?;
 
         let rsp = self.card.send(
             &frame[..frame_len],
@@ -1025,13 +1039,16 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         let plain_rsp_len = self
             .cipher
             .decrypt_response_params(cipher_rsp, &mut plain_rsp)?;
+        let plain_rsp_slice = plain_rsp.get(..plain_rsp_len).ok_or(CoreError::Crypto(
+            "decrypt_response_params returned out-of-bounds length",
+        ))?;
         let mut out = vec![[0u8; 16]; blocks.len()];
-        let count = decode_secure_read_plaintext(&plain_rsp[..plain_rsp_len], &mut out)?;
+        let count = decode_secure_read_plaintext(plain_rsp_slice, &mut out)?;
         out.truncate(count);
         Ok(out)
     }
 
-    /// 単一サービスへ暗号化書込み（`SecureWrite` / `NewSecureWrite`）を行う。
+    /// Writes blocks over the encrypted channel (`SecureWrite` / `NewSecureWrite`).
     pub fn secure_write(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -1050,7 +1067,7 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         self.secure_write_raw(&elems, &data)
     }
 
-    /// 複数サービス横断・同時性保証付き `SecureWrite` / `NewSecureWrite` バッチビルダーを開始する。
+    /// Starts a multi-service atomic `SecureWrite` / `NewSecureWrite` batch builder.
     pub fn secure_write_batch(&mut self) -> SecureWriteBatch<'_, 'a, T, S, C> {
         SecureWriteBatch {
             session: self,
@@ -1071,12 +1088,11 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         let cipher_len = self
             .cipher
             .encrypt_command_params(&plain_req[..plain_len], &mut cipher_req)?;
+        let cipher_slice = cipher_req.get(..cipher_len).ok_or(CoreError::Crypto(
+            "encrypt_command_params returned out-of-bounds length",
+        ))?;
         let mut frame = [0u8; MAX_INFO_FIELD_LEN];
-        let frame_len = encode_secure_command_frame(
-            S::CMD_SECURE_WRITE,
-            &cipher_req[..cipher_len],
-            &mut frame,
-        )?;
+        let frame_len = encode_secure_command_frame(S::CMD_SECURE_WRITE, cipher_slice, &mut frame)?;
 
         let rsp = self.card.send(
             &frame[..frame_len],
@@ -1089,11 +1105,14 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         let plain_rsp_len = self
             .cipher
             .decrypt_response_params(cipher_rsp, &mut plain_rsp)?;
-        decode_secure_write_plaintext(&plain_rsp[..plain_rsp_len])?;
+        let plain_rsp_slice = plain_rsp.get(..plain_rsp_len).ok_or(CoreError::Crypto(
+            "decrypt_response_params returned out-of-bounds length",
+        ))?;
+        decode_secure_write_plaintext(plain_rsp_slice)?;
         Ok(())
     }
 
-    /// 暗号通信経由で加減算アクセスブロックを読み出す。
+    /// Reads a purse block over the encrypted channel.
     pub fn secure_read_purse(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -1101,10 +1120,17 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
     ) -> Result<PurseBlock, TypeFError<T::Error>> {
         let svc = service_code.into();
         let blocks = self.secure_read(svc, &[block])?;
-        Ok(PurseBlock::from_bytes(blocks[0]))
+        let first = blocks
+            .first()
+            .copied()
+            .ok_or(CoreError::InvalidFrameLength {
+                expected: 1,
+                actual: 0,
+            })?;
+        Ok(PurseBlock::from_bytes(first))
     }
 
-    /// 暗号通信経由で減算アクセスを実行する。
+    /// Decrements a purse block over the encrypted channel.
     pub fn secure_decrement(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -1119,7 +1145,7 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
         self.secure_write_raw(&[BlockElement::new(idx, block)], &[payload])
     }
 
-    /// 暗号通信経由で戻入れアクセスを実行する。
+    /// Applies a purse cashback over the encrypted channel.
     pub fn secure_cashback(
         &mut self,
         service_code: impl Into<ServiceCode>,
@@ -1136,7 +1162,7 @@ impl<'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureTypeFCard<'a
     }
 }
 
-/// 暗号化 `SecureRead` / `NewSecureRead` 用バッチビルダー。
+/// Multi-service `SecureRead` / `NewSecureRead` batch builder.
 pub struct SecureReadBatch<'s, 'a, T, S: AuthScheme, C: CipherProvider> {
     session: &'s mut SecureTypeFCard<'a, T, S, C>,
     blocks: Vec<BlockElement>,
@@ -1170,7 +1196,7 @@ impl<'s, 'a, T: TypeFTransport, S: AuthScheme, C: CipherProvider> SecureReadBatc
     }
 }
 
-/// 暗号化 `SecureWrite` / `NewSecureWrite` 用バッチビルダー。
+/// Multi-service `SecureWrite` / `NewSecureWrite` batch builder.
 pub struct SecureWriteBatch<'s, 'a, T, S: AuthScheme, C: CipherProvider> {
     session: &'s mut SecureTypeFCard<'a, T, S, C>,
     blocks: Vec<BlockElement>,

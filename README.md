@@ -44,7 +44,7 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 ```toml
 [dependencies]
-proxcard = "0.1"
+proxcard = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 

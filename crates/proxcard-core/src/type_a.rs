@@ -1,4 +1,4 @@
-//! PC/SC Part 3 擬似 APDU による Type A メモリカード（NTAG / MIFARE）操作。
+//! PC/SC Part 3 pseudo-APDU operations for Type A memory tags (NTAG / MIFARE).
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
@@ -10,44 +10,57 @@ use crate::iso7816::CommandApdu;
 #[cfg(feature = "alloc")]
 use crate::iso7816::{ApduError, ApduTransport, ResponseApduRef};
 
-/// MIFARE Classic 認証鍵タイプ（PC/SC Part 3 General Authenticate）。
+/// PC/SC Part 3 pseudo-APDU class byte (`0xFF`).
+pub const CLA_PCSC_PSEUDO: u8 = 0xFF;
+/// `Load Authentication Keys` instruction (`0x82`).
+pub const INS_LOAD_KEY: u8 = 0x82;
+/// `General Authenticate` instruction (`0x86`).
+pub const INS_GENERAL_AUTHENTICATE: u8 = 0x86;
+/// `Read Binary Blocks` instruction (`0xB0`).
+pub const INS_READ_BINARY_BLOCKS: u8 = 0xB0;
+/// `Get Data` instruction (`0xCA`).
+pub const INS_GET_DATA: u8 = 0xCA;
+/// `Update Binary Blocks` instruction (`0xD6`).
+pub const INS_UPDATE_BINARY_BLOCKS: u8 = 0xD6;
+
+/// MIFARE Classic authentication key type for PC/SC Part 3 General Authenticate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum MifareKeyType {
-    /// Key A (`0x60`)
+    /// Key A (`0x60`).
     KeyA = 0x60,
-    /// Key B (`0x61`)
+    /// Key B (`0x61`).
     KeyB = 0x61,
 }
 
-/// `FF CA 00 00 00` (Get UID) コマンド APDU。
+/// Builds the `FF CA 00 00 00` (Get UID) command APDU.
 pub const fn apdu_get_uid() -> CommandApdu<'static> {
-    CommandApdu::new(0xFF, 0xCA, 0x00, 0x00).with_le(0)
+    CommandApdu::new(CLA_PCSC_PSEUDO, INS_GET_DATA, 0x00, 0x00).with_le(0)
 }
 
-/// `FF CA 01 00 00` (Get ATS) コマンド APDU。
+/// Builds the `FF CA 01 00 00` (Get ATS) command APDU.
 pub const fn apdu_get_ats() -> CommandApdu<'static> {
-    CommandApdu::new(0xFF, 0xCA, 0x01, 0x00).with_le(0)
+    CommandApdu::new(CLA_PCSC_PSEUDO, INS_GET_DATA, 0x01, 0x00).with_le(0)
 }
 
-/// `FF B0 <MSB> <LSB> <Len>` (Read Binary Blocks) コマンド APDU。
+/// Builds the `FF B0 <MSB> <LSB> <Len>` (Read Binary Blocks) command APDU.
 pub const fn apdu_read_binary(block: u16, len: u8) -> CommandApdu<'static> {
     let [msb, lsb] = block.to_be_bytes();
-    CommandApdu::new(0xFF, 0xB0, msb, lsb).with_le(len as usize)
+    CommandApdu::new(CLA_PCSC_PSEUDO, INS_READ_BINARY_BLOCKS, msb, lsb).with_le(len as usize)
 }
 
-/// `FF D6 <MSB> <LSB> <Len> <Data...>` (Update Binary Blocks) コマンド APDU。
+/// Builds the `FF D6 <MSB> <LSB> <Len> <Data...>` (Update Binary Blocks) command APDU.
 pub const fn apdu_update_binary(block: u16, data: &[u8]) -> CommandApdu<'_> {
     let [msb, lsb] = block.to_be_bytes();
-    CommandApdu::new(0xFF, 0xD6, msb, lsb).with_data(data)
+    CommandApdu::new(CLA_PCSC_PSEUDO, INS_UPDATE_BINARY_BLOCKS, msb, lsb).with_data(data)
 }
 
-/// `FF 82 00 <key_slot> 06 <key>` (Load Authentication Keys) コマンド APDU。
+/// Builds the `FF 82 00 <key_slot> 06 <key>` (Load Authentication Keys) command APDU.
 pub const fn apdu_load_key(key_slot: u8, key: &[u8; 6]) -> CommandApdu<'_> {
-    CommandApdu::new(0xFF, 0x82, 0x00, key_slot).with_data(key)
+    CommandApdu::new(CLA_PCSC_PSEUDO, INS_LOAD_KEY, 0x00, key_slot).with_data(key)
 }
 
-/// `FF 86 00 00 05 01 00 <block> <key_type> <key_slot>` (General Authenticate) の 5 バイトデータ部を生成する。
+/// Builds the 5-byte data payload for `FF 86 00 00 05` (General Authenticate).
 pub const fn build_general_authenticate_data(
     block: u8,
     key_type: MifareKeyType,
@@ -56,7 +69,7 @@ pub const fn build_general_authenticate_data(
     [0x01, 0x00, block, key_type as u8, key_slot]
 }
 
-/// Type A メモリカード（NTAG / MIFARE）用高レベルカードハンドル。
+/// Type A memory tag handle (NTAG213/215/216, MIFARE Ultralight / Classic).
 #[cfg(feature = "alloc")]
 #[derive(Debug)]
 pub struct TypeAMemoryCard<T> {
@@ -65,18 +78,22 @@ pub struct TypeAMemoryCard<T> {
 
 #[cfg(feature = "alloc")]
 impl<T> TypeAMemoryCard<T> {
+    /// Wraps an APDU transport in a [`TypeAMemoryCard`].
     pub const fn new(transport: T) -> Self {
         Self { transport }
     }
 
+    /// Borrows the underlying transport.
     pub fn transport(&self) -> &T {
         &self.transport
     }
 
+    /// Mutably borrows the underlying transport.
     pub fn transport_mut(&mut self) -> &mut T {
         &mut self.transport
     }
 
+    /// Consumes the handle and returns the underlying transport.
     pub fn into_inner(self) -> T {
         self.transport
     }
@@ -93,22 +110,35 @@ impl<T: ApduTransport> TypeAMemoryCard<T> {
         Ok(parsed.into_result()?.to_vec())
     }
 
-    /// UID を取得する（`FF CA 00 00 00`）。
+    /// Reads the card UID (`FF CA 00 00 00`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on status-word or transport failure.
     pub fn uid(&mut self) -> Result<Vec<u8>, ApduError<T::Error>> {
         self.exec(&apdu_get_uid())
     }
 
-    /// ATS を取得する（`FF CA 01 00 00`）。
+    /// Reads the card ATS / historical bytes (`FF CA 01 00 00`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on status-word or transport failure.
     pub fn ats(&mut self) -> Result<Vec<u8>, ApduError<T::Error>> {
         self.exec(&apdu_get_ats())
     }
 
-    /// 指定ブロック／ページ番号から `len` バイトを読み出す（`FF B0`）。
+    /// Reads `len` bytes starting at `block` / page number (`FF B0`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on status-word or transport failure.
     pub fn read_blocks(&mut self, block: u16, len: u8) -> Result<Vec<u8>, ApduError<T::Error>> {
         self.exec(&apdu_read_binary(block, len))
     }
 
-    /// 指定ブロック／ページ番号へデータを書き込む（`FF D6`）。
+    /// Writes `data` (1..=255 bytes) to `block` / page number (`FF D6`).
+    ///
+    /// # Errors
+    /// Returns [`CoreError::InvalidParameter`] if `data` is empty or exceeds 255 bytes,
+    /// or [`ApduError`] on card/transport failure.
     pub fn write_block(&mut self, block: u16, data: &[u8]) -> Result<(), ApduError<T::Error>> {
         if data.is_empty() || data.len() > 255 {
             return Err(
@@ -119,13 +149,19 @@ impl<T: ApduTransport> TypeAMemoryCard<T> {
         Ok(())
     }
 
-    /// MIFARE 認証鍵（6 バイト）をリーダーの揮発性鍵スロット（通常 `0x00` または `0x01`）へロードする（`FF 82`）。
+    /// Loads a 6-byte MIFARE authentication key into a volatile reader slot (`FF 82`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on status-word or transport failure.
     pub fn load_key(&mut self, key_slot: u8, key: &[u8; 6]) -> Result<(), ApduError<T::Error>> {
         self.exec(&apdu_load_key(key_slot, key))?;
         Ok(())
     }
 
-    /// ロード済み鍵スロットを用いて指定ブロックを認証する（`FF 86`）。
+    /// Authenticates `block` using a previously loaded key slot (`FF 86`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on authentication or transport failure.
     pub fn authenticate(
         &mut self,
         block: u8,
@@ -133,7 +169,8 @@ impl<T: ApduTransport> TypeAMemoryCard<T> {
         key_slot: u8,
     ) -> Result<(), ApduError<T::Error>> {
         let data = build_general_authenticate_data(block, key_type, key_slot);
-        let cmd = CommandApdu::new(0xFF, 0x86, 0x00, 0x00).with_data(&data);
+        let cmd = CommandApdu::new(CLA_PCSC_PSEUDO, INS_GENERAL_AUTHENTICATE, 0x00, 0x00)
+            .with_data(&data);
         self.exec(&cmd)?;
         Ok(())
     }

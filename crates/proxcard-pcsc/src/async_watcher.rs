@@ -1,4 +1,4 @@
-//! `tokio` / `futures_core::Stream` 対応の非同期カード監視（`AsyncWatcher`）。
+//! `tokio` / `futures_core::Stream` asynchronous multi-reader card watcher.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -10,41 +10,66 @@ use crate::error::PcscError;
 use crate::transparent::CardOptions;
 use crate::watcher::{CardEvent, WatcherHandle, WatcherOptions};
 
-/// 非同期カード監視ハンドル（`futures_core::Stream` 実装＋`next_event().await`）。
+/// Default bounded channel capacity for [`AsyncWatcher`], preventing unbounded accumulation
+/// of live `pcsc::Card` handles if the consumer stops polling.
+const ASYNC_WATCHER_CHANNEL_CAPACITY: usize = 64;
+
+/// Asynchronous PC/SC card watcher implementing [`futures_core::Stream`] and [`Self::next_event`].
 ///
-/// PC/SC のブロッキング呼び出し（`SCardGetStatusChange`）を専用 OS スレッドへ隔離し、
-/// `tokio` ランタイムのスレッドをブロックせずにカードタッチ／離脱・リーダー挿抜・`SCardSvr` 復帰を通知します。
+/// Blocking PC/SC calls (`SCardGetStatusChange`) run on a dedicated OS thread so Tokio worker
+/// threads are never blocked. Dropping `AsyncWatcher` signals cancellation without blocking
+/// the Tokio runtime; call [`Self::shutdown`] to asynchronously await background thread exit.
 pub struct AsyncWatcher {
-    rx: mpsc::UnboundedReceiver<Result<CardEvent, PcscError>>,
-    _handle: WatcherHandle,
+    rx: mpsc::Receiver<Result<CardEvent, PcscError>>,
+    handle: WatcherHandle,
 }
 
 impl AsyncWatcher {
-    /// デフォルト設定（[`WatcherOptions::default()`]）で非同期監視を開始する。
+    /// Starts an asynchronous watcher with default [`WatcherOptions`].
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if establishing the PC/SC context or spawning the watcher thread fails.
     pub fn start() -> Result<Self, PcscError> {
         Self::with_options(WatcherOptions::default())
     }
 
-    /// 接続共有モードや透過通信方式を指定して非同期監視を開始する。
+    /// Starts an asynchronous watcher with the given [`CardOptions`].
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if establishing the PC/SC context or spawning the watcher thread fails.
     pub fn start_with_options(options: CardOptions) -> Result<Self, PcscError> {
         Self::with_options(WatcherOptions::from(options))
     }
 
-    /// [`WatcherOptions`]（セッション終了猶予時間・カード接続設定等）を指定して非同期監視を開始する。
+    /// Starts an asynchronous watcher with full [`WatcherOptions`].
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if establishing the PC/SC context or spawning the watcher thread fails.
     pub fn with_options(options: WatcherOptions) -> Result<Self, PcscError> {
-        let (tx, rx) = mpsc::unbounded_channel();
-        let handle = WatcherHandle::spawn("proxcard-pcsc-async-watcher", options, move |ev| {
-            tx.send(ev).is_ok()
-        })?;
-        Ok(Self {
-            rx,
-            _handle: handle,
-        })
+        let (tx, rx) = mpsc::channel(ASYNC_WATCHER_CHANNEL_CAPACITY);
+        let handle =
+            WatcherHandle::spawn("proxcard-pcsc-async-watcher", options, false, move |ev| {
+                tx.blocking_send(ev).is_ok()
+            })?;
+        Ok(Self { rx, handle })
     }
 
-    /// 次のカードイベントを非同期に待機する。
+    /// Asynchronously waits for the next card or reader event.
     pub async fn next_event(&mut self) -> Option<Result<CardEvent, PcscError>> {
         self.rx.recv().await
+    }
+
+    /// Cancels the watcher and asynchronously awaits background thread termination without
+    /// blocking Tokio worker threads.
+    pub async fn shutdown(mut self) {
+        self.rx.close();
+        while self.rx.try_recv().is_ok() {}
+        if let Some(join_handle) = self.handle.cancel_and_take_join_handle() {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = join_handle.join();
+            })
+            .await;
+        }
     }
 }
 
