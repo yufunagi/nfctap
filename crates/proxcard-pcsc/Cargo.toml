@@ -21,7 +21,7 @@ proxcard-core = { workspace = true, features = ["std"] }
 pcsc.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 getrandom.workspace = true
-tokio = { workspace = true, features = ["sync"], optional = true }
+tokio = { workspace = true, features = ["sync", "rt"], optional = true }
 futures-core = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 

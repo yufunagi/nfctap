@@ -1,5 +1,7 @@
 //! JIS X 6319-4:2026 附属書 B・D・G テストベクタおよびプロトコル検証テスト。
 
+#![cfg(feature = "alloc")]
+
 use std::collections::VecDeque;
 
 use proxcard_core::atr::{CardKind, StorageCardType, parse_atr};

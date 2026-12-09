@@ -1,19 +1,19 @@
-//! JIS X 6319-4:2026 ドメイン型定義。
+//! JIS X 6319-4:2026 domain types.
 
 use core::fmt;
 
 use crate::error::CoreError;
 
-/// システムコード（2 バイト、ビッグエンディアン伝送）。
+/// System code (2 bytes, transmitted big-endian).
 ///
-/// JIS X 6319-4:2026 8.5.3 参照。
+/// See JIS X 6319-4:2026 Section 8.5.3.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SystemCode(pub u16);
 
 impl SystemCode {
-    /// JIS X 6319-4:2026 適合システム向けのワイルドカード（分野を特定しない: `0xAAFF`）。
+    /// Wildcard for JIS X 6319-4:2026 compliant systems (`0xAAFF`).
     pub const COMMON_AA: Self = Self(0xAAFF);
-    /// JIS X 6319-4:2005 後方互換を含む全システムワイルドカード（`0xFFFF`）。
+    /// Universal wildcard including JIS X 6319-4:2005 systems (`0xFFFF`).
     pub const WILDCARD: Self = Self(0xFFFF);
 
     pub const fn new(code: u16) -> Self {
@@ -51,14 +51,14 @@ impl fmt::Debug for SystemCode {
     }
 }
 
-/// エリアファイル識別子またはサービスファイル識別子（2 バイト、コマンド内ではリトルエンディアン伝送）。
+/// Area or service file identifier (2 bytes, transmitted little-endian in commands).
 ///
-/// 上位 10 ビットがエリア番号／サービス番号、下位 6 ビットがアクセス制御処理区分（9.2.2 / 9.2.3）。
+/// Upper 10 bits are the area/service number; lower 6 bits encode access control (Sections 9.2.2 / 9.2.3).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileId(pub u16);
 
 impl FileId {
-    /// ルートエリアファイル識別子（`0x0000`）。
+    /// Root area file identifier (`0x0000`).
     pub const ROOT_AREA: Self = Self(0x0000);
 
     pub const fn new(id: u16) -> Self {
@@ -69,22 +69,22 @@ impl FileId {
         self.0
     }
 
-    /// 上位 10 ビットのエリア番号／サービス番号を返す。
+    /// Returns the upper 10-bit area or service number.
     pub const fn number(self) -> u16 {
         self.0 >> 6
     }
 
-    /// 下位 6 ビットのアクセス制御処理区分を返す。
+    /// Returns the lower 6-bit access control code.
     pub const fn access_control_bits(self) -> u8 {
         (self.0 & 0x3F) as u8
     }
 
-    /// エリアファイル識別子であるか判定する（下位 6 ビットが `000000` または `000001`）。
+    /// Returns `true` if this identifier represents an area file (lower 6 bits `0x00` or `0x01`).
     pub const fn is_area(self) -> bool {
         self.access_control_bits() <= 0x01
     }
 
-    /// サービスファイル識別子であるか判定する。
+    /// Returns `true` if this identifier represents a service file.
     pub const fn is_service(self) -> bool {
         !self.is_area()
     }
@@ -122,29 +122,29 @@ impl fmt::Debug for FileId {
     }
 }
 
-/// サービスファイルのアクセス制御処理区分（JIS X 6319-4:2026 表 9）。
+/// Service file access control classification (JIS X 6319-4:2026 Table 9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AccessControl {
-    /// 固定長順編成アクセス（リード又はライト）
+    /// Random (fixed-length) read/write access.
     RandomReadWrite { auth_required: bool },
-    /// 固定長順編成アクセス（リードオンリ）
+    /// Random (fixed-length) read-only access.
     RandomReadOnly { auth_required: bool },
-    /// 循環順編成アクセス（リード又はライト）
+    /// Cyclic read/write access.
     CyclicReadWrite { auth_required: bool },
-    /// 循環順編成アクセス（リードオンリ）
+    /// Cyclic read-only access.
     CyclicReadOnly { auth_required: bool },
-    /// 加減算アクセス（直接）
+    /// Purse direct access.
     PurseDirect { auth_required: bool },
-    /// 加減算アクセス（戻入れ及び減算）
+    /// Purse cashback and decrement access.
     PurseCashbackDecrement { auth_required: bool },
-    /// 加減算アクセス（減算）
+    /// Purse decrement access.
     PurseDecrement { auth_required: bool },
-    /// 加減算アクセス（リードオンリ）
+    /// Purse read-only access.
     PurseReadOnly { auth_required: bool },
 }
 
 impl AccessControl {
-    /// 下位 6 ビットから解析する。表 9 に定義されない値（エリアファイル等）は `None`。
+    /// Parses from the lower 6 bits; returns `None` for area files or undefined values.
     pub const fn from_bits(bits: u8) -> Option<Self> {
         match bits & 0x3F {
             0b001001 => Some(Self::RandomReadWrite {
@@ -252,7 +252,7 @@ impl AccessControl {
     }
 }
 
-/// サービスファイル識別子（サービスコード）。
+/// Service file identifier (service code).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ServiceCode(pub u16);
 
@@ -281,7 +281,7 @@ impl ServiceCode {
         Self(u16::from_le_bytes(bytes))
     }
 
-    /// 平文（Mode 0）での読出し可否を検証する。
+    /// Validates whether plaintext (Mode 0) read is permitted.
     pub const fn validate_plain_read(self) -> Result<(), CoreError> {
         match self.access_control() {
             Some(ac) if !ac.requires_auth() => Ok(()),
@@ -296,7 +296,7 @@ impl ServiceCode {
         }
     }
 
-    /// 平文（Mode 0）での通常書込み可否を検証する。
+    /// Validates whether plaintext (Mode 0) write is permitted.
     pub const fn validate_plain_write(self, block_number: u16) -> Result<(), CoreError> {
         match self.access_control() {
             Some(ac) if ac.requires_auth() => Err(CoreError::InvalidAccessControl {
@@ -321,7 +321,7 @@ impl ServiceCode {
         }
     }
 
-    /// 暗号通信（Mode 2 / Mode 2 New）での読出し可否を検証する。
+    /// Validates whether encrypted (Mode 2 / Mode 2 New) read is permitted.
     pub const fn validate_secure_read(self) -> Result<(), CoreError> {
         match self.access_control() {
             Some(_) => Ok(()),
@@ -332,7 +332,7 @@ impl ServiceCode {
         }
     }
 
-    /// 暗号通信（Mode 2 / Mode 2 New）での書込み可否を検証する。
+    /// Validates whether encrypted (Mode 2 / Mode 2 New) write is permitted.
     pub const fn validate_secure_write(self, block_number: u16) -> Result<(), CoreError> {
         match self.access_control() {
             Some(ac) if !ac.is_writable() => Err(CoreError::InvalidAccessControl {
@@ -353,7 +353,7 @@ impl ServiceCode {
         }
     }
 
-    /// 減算アクセスの妥当性を検証する。
+    /// Validates whether purse decrement access is permitted.
     pub const fn validate_decrement(self, secure: bool) -> Result<(), CoreError> {
         match self.access_control() {
             Some(ac) if !secure && ac.requires_auth() => Err(CoreError::InvalidAccessControl {
@@ -372,7 +372,7 @@ impl ServiceCode {
         }
     }
 
-    /// 戻入れアクセスの妥当性を検証する。
+    /// Validates whether purse cashback access is permitted.
     pub const fn validate_cashback(self, secure: bool) -> Result<(), CoreError> {
         match self.access_control() {
             Some(ac) if !secure && ac.requires_auth() => Err(CoreError::InvalidAccessControl {
@@ -410,7 +410,7 @@ impl fmt::Debug for ServiceCode {
     }
 }
 
-/// PICC 識別子（8 バイト、NFCID2 / IDm 相当）。
+/// 8-byte PICC identifier (NFCID2 / IDm).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PiccId(pub [u8; 8]);
 
@@ -423,7 +423,7 @@ impl PiccId {
         &self.0
     }
 
-    /// JIS X 6319-4:2026 8.6.2 で規定される先頭 2 バイト `02FE` を持つか判定する。
+    /// Returns `true` if the identifier starts with `02 FE` (Section 8.6.2).
     pub const fn is_jis2026_prefix(&self) -> bool {
         self.0[0] == 0x02 && self.0[1] == 0xFE
     }
@@ -444,12 +444,12 @@ impl fmt::Display for PiccId {
     }
 }
 
-/// 応答時間記述子（8 バイト、Pad / PMm 相当）。JIS X 6319-4:2026 8.6.3 参照。
+/// 8-byte Response Time Descriptor (Pad / PMm; Section 8.6.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ResponseTimeDescriptor(pub [u8; 8]);
 
 impl ResponseTimeDescriptor {
-    /// デフォルトの安全な応答時間記述子（全パラメタ `0xFF` = 最大待ち時間）。
+    /// Conservative default descriptor (`0xFF` for all parameters = maximum timeout).
     pub const DEFAULT_SAFE: Self = Self([0xFF; 8]);
 
     pub const fn new(bytes: [u8; 8]) -> Self {
@@ -460,27 +460,27 @@ impl ResponseTimeDescriptor {
         &self.0
     }
 
-    /// B3: `RequestService` コマンド用パラメタ。
+    /// B3: parameter for `RequestService`.
     pub const fn request_service_param(&self) -> u8 {
         self.0[2]
     }
 
-    /// B4: `RequestResponse` コマンド用パラメタ。
+    /// B4: parameter for `RequestResponse`.
     pub const fn request_response_param(&self) -> u8 {
         self.0[3]
     }
 
-    /// B5: `Authentication` 系コマンド用パラメタ。
+    /// B5: parameter for `Authentication` commands.
     pub const fn authentication_param(&self) -> u8 {
         self.0[4]
     }
 
-    /// B6: `Read` 系コマンド用パラメタ。
+    /// B6: parameter for `Read` commands.
     pub const fn read_param(&self) -> u8 {
         self.0[5]
     }
 
-    /// B7: `Write` 系コマンド用パラメタ。
+    /// B7: parameter for `Write` commands.
     pub const fn write_param(&self) -> u8 {
         self.0[6]
     }
@@ -501,15 +501,15 @@ impl fmt::Display for ResponseTimeDescriptor {
     }
 }
 
-/// `REQ` コマンドのリクエストコード（8.5.4）。
+/// Request code for the `REQ` command (Section 8.5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum RequestCode {
-    /// `0x00`: リクエストデータなし（JIS X 6319-4:2005 互換）。
+    /// `0x00`: No request data (JIS X 6319-4:2005 compatible).
     None = 0x00,
-    /// `0x01`: システムコードを要求。
+    /// `0x01`: Request system code.
     SystemCode = 0x01,
-    /// `0x02`: 伝送プロトコル能力を要求。
+    /// `0x02`: Request transmission protocol capability.
     ProtocolCapability = 0x02,
 }
 
@@ -519,7 +519,7 @@ impl RequestCode {
     }
 }
 
-/// `REQ` / `WUP` コマンドのタイムスロット数（8.5.5 表 3）。
+/// Time-slot count for `REQ` / `WUP` anticollision (Section 8.5.5, Table 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum TimeSlot {
@@ -535,13 +535,13 @@ impl TimeSlot {
         self as u8
     }
 
-    /// 実際のスロット数（1, 2, 4, 8, 16）。
+    /// Returns the actual number of slots (1, 2, 4, 8, or 16).
     pub const fn slot_count(self) -> u8 {
         (self as u8) + 1
     }
 }
 
-/// `REQ` レスポンスの伝送プロトコル能力（8.6.4 図 19・20）。
+/// Transmission protocol capability from a `REQ` response (Section 8.6.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ProtocolCapability {
     pub edc_mode: EdcMode,
@@ -565,22 +565,22 @@ impl ProtocolCapability {
     }
 }
 
-/// ISO/IEC 14443-4 ブロック形式の EDC 方式（図 20 B1 / ATTR コマンド CP2）。
+/// ISO/IEC 14443-4 block EDC mode (REQ B1 / ATTR CP2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EdcMode {
-    /// `0x00`: JIS X 6319-4:2010 仕様のみ適合。
+    /// `0x00`: JIS X 6319-4:2010 compliant only.
     Jis2010Only,
-    /// `0x01`: JIS X 6319-4:2010 適合時は EDC 省略、それ以外はそのまま伝送。
+    /// `0x01`: Omit EDC for JIS X 6319-4:2010, otherwise pass through.
     OmitEdcIfJis2010,
-    /// `0x02`: EDC を常に `0000` とする。
+    /// `0x02`: Always set EDC to `0000`.
     ZeroEdc,
-    /// `0x04`: ISO/IEC 14443-3 CRC_A を EDC に設定。
+    /// `0x04`: Use ISO/IEC 14443-3 CRC_A.
     CrcA,
-    /// `0x08`: ISO/IEC 14443-3 CRC_B を EDC に設定。
+    /// `0x08`: Use ISO/IEC 14443-3 CRC_B.
     CrcB,
-    /// `0x10`: JIS X 5211 A.3 の CRC を EDC に設定。
+    /// `0x10`: Use JIS X 5211 A.3 CRC.
     Jis5211Crc,
-    /// 未定義・禁止値。
+    /// Undefined or reserved value.
     Unknown(u8),
 }
 
@@ -610,7 +610,7 @@ impl EdcMode {
     }
 }
 
-/// `REQ` レスポンスの任意 2 バイトリクエストデータ（8.6.4）。
+/// Optional 2-byte request data in a `REQ` response (Section 8.6.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RequestData {
     SystemCode(SystemCode),
@@ -618,20 +618,20 @@ pub enum RequestData {
     Raw([u8; 2]),
 }
 
-/// `Search Service Code`（`0x0A` / `0x0B`）の 1 エントリ応答。
+/// Single entry returned by `Search Service Code` (`0x0A` / `0x0B`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SearchServiceEntry {
-    /// エリア定義（エリアコード＋終端サービスコード）
+    /// Area definition (area code and end service code).
     Area {
         area_code: u16,
         end_service_code: u16,
     },
-    /// サービスコード
+    /// Service code.
     Service(ServiceCode),
 }
 
-/// `REQ` レスポンス（8.6）。
+/// Decoded `REQ` response (Section 8.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PollResponse {
     pub picc_id: PiccId,
@@ -639,23 +639,23 @@ pub struct PollResponse {
     pub request_data: Option<RequestData>,
 }
 
-/// `WUP` レスポンス（8.8）。
+/// Decoded `WUP` response (Section 8.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WakeupResponse {
     pub picc_id: PiccId,
     pub response_time: ResponseTimeDescriptor,
 }
 
-/// `RequestResponse` で取得される PICC の現在モード（10.4 図 48）。
+/// Current PICC mode returned by `RequestResponse` (Section 10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PiccMode {
-    /// `0x00`: モード 0
+    /// `0x00`: Mode 0.
     Mode0,
-    /// `0x01`: モード 1 またはモード 1 New
+    /// `0x01`: Mode 1 or Mode 1 New.
     Mode1,
-    /// `0x02`: モード 2 またはモード 2 New
+    /// `0x02`: Mode 2 or Mode 2 New.
     Mode2,
-    /// 規格外のモード値
+    /// Unknown / non-standard mode byte.
     Unknown(u8),
 }
 
@@ -670,25 +670,25 @@ impl PiccMode {
     }
 }
 
-/// ブロックエレメントのアクセスモード（10.5.1 図 50・51）。
+/// Block element access mode (Section 10.5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum AccessMode {
-    /// `b"000"`: 直接アクセス、循環順編成アクセス、または減算アクセス。
+    /// `0b000`: Direct, cyclic, or purse decrement access.
     #[default]
     Normal = 0b000,
-    /// `b"001"`: 戻入れアクセス（Cashback）。
+    /// `0b001`: Purse cashback access.
     Cashback = 0b001,
 }
 
-/// ブロックリストの 1 要素（2 バイト型 / 3 バイト型をブロック番号から自動選択）。
+/// Single block-list element (automatically encoded as 2-byte or 3-byte LE).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockElement {
-    /// コマンド内サービスファイル識別子リスト（または認証時サービスリスト）における 0 始まり順番（0..=15）。
+    /// 0-based index into the command or authenticated service list (`0..=15`).
     pub service_index: u8,
-    /// アクセスモード（通常 or 戻入れ）。
+    /// Access mode (normal or cashback).
     pub access_mode: AccessMode,
-    /// サービス内ブロック番号（`0..=255` は 2 バイト型、`256..` は 3 バイト型 LE で自動符号化）。
+    /// Block number (`0..=255` -> 2-byte element, `256..` -> 3-byte LE element).
     pub block_number: u16,
 }
 
@@ -713,12 +713,12 @@ impl BlockElement {
         }
     }
 
-    /// エンコード後のバイト数（2 または 3）。
+    /// Encoded byte length (2 or 3).
     pub const fn encoded_len(self) -> usize {
         if self.block_number <= 0xFF { 2 } else { 3 }
     }
 
-    /// 出力バッファへブロックエレメントを書き込む。
+    /// Encodes this block element into `out`.
     pub fn encode(self, out: &mut [u8]) -> Result<usize, CoreError> {
         if self.service_index > 0x0F {
             return Err(CoreError::InvalidParameter(
@@ -750,16 +750,16 @@ impl BlockElement {
     }
 }
 
-/// 加減算アクセス用ブロックデータ（16 バイト、JIS X 6319-4:2026 9.4 図 38 / 9.5.4.2 図 41）。
+/// 16-byte purse (add/subtract) block data (Sections 9.4 / 9.5.4.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PurseBlock {
-    /// 被加減算データ（4 バイト、リトルエンディアン符号なし整数）。
+    /// Balance / value (4-byte unsigned little-endian integer).
     pub value: u32,
-    /// 戻入れデータ（4 バイト、リトルエンディアン符号なし整数）。
+    /// Cashback allowance (4-byte unsigned little-endian integer).
     pub cashback: u32,
-    /// ユーザデータ（6 バイト）。
+    /// User data (6 bytes).
     pub user_data: [u8; 6],
-    /// 実行識別子（2 バイト、再送重複防止用）。
+    /// Execution ID (2 bytes, replay/duplicate protection).
     pub exec_id: [u8; 2],
 }
 
@@ -803,12 +803,12 @@ impl PurseBlock {
     }
 }
 
-/// 減算アクセス用書込みブロック（16 バイト、9.5.4.3 図 42）。
+/// 16-byte purse decrement write block (Section 9.5.4.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DecrementBlock {
-    /// 減算用データ（4 バイト、リトルエンディアン）。
+    /// Decrement amount (4-byte little-endian).
     pub amount: u32,
-    /// 実行識別子（2 バイト）。
+    /// Execution ID (2 bytes).
     pub exec_id: [u8; 2],
 }
 
@@ -840,12 +840,12 @@ impl DecrementBlock {
     }
 }
 
-/// 戻入れアクセス用書込みブロック（16 バイト、9.5.4.4 図 43）。
+/// 16-byte purse cashback write block (Section 9.5.4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CashbackBlock {
-    /// 加算用データ（4 バイト、リトルエンディアン）。
+    /// Cashback amount (4-byte little-endian).
     pub amount: u32,
-    /// 実行識別子（2 バイト）。
+    /// Execution ID (2 bytes).
     pub exec_id: [u8; 2],
 }
 
@@ -877,7 +877,7 @@ impl CashbackBlock {
     }
 }
 
-/// `ATTR` コマンドのビット伝送速度指定（8.11.2 表 5・6）。
+/// Bit-rate selector for the `ATTR` command (Section 8.11.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum AttrBitRate {
@@ -888,7 +888,7 @@ pub enum AttrBitRate {
     Fc16 = 0b11,
 }
 
-/// `ATTR` コマンド／レスポンスの最大フレームサイズコード（FSDI / FSCI、表 7）。
+/// Maximum frame size code (FSDI / FSCI; Table 7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum FrameSizeCode {
@@ -934,16 +934,16 @@ impl FrameSizeCode {
     }
 }
 
-/// `ATTR` コマンドパラメータ（8.11）。
+/// Parameters for the `ATTR` command (Section 8.11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttrParams<'a> {
     pub picc_to_pcd_bitrate: AttrBitRate,
     pub pcd_to_picc_bitrate: AttrBitRate,
     pub fsdi: FrameSizeCode,
     pub edc_mode: EdcMode,
-    /// Card Identifier (`0..=14`, 未使用時は `0`)。
+    /// Card Identifier (`0..=14`, or `0` when unused).
     pub cid: u8,
-    /// 任意の INFC フィールド。
+    /// Optional `INFC` payload.
     pub infc: &'a [u8],
 }
 
@@ -979,7 +979,7 @@ impl<'a> AttrParams<'a> {
     }
 }
 
-/// `ATTR` レスポンスのヘッダ部（8.12）。
+/// Header fields of an `ATTR` response (Section 8.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttrResponseHeader {
     pub mbli: u8,
@@ -992,7 +992,7 @@ pub struct AttrResponseHeader {
 }
 
 impl AttrResponseHeader {
-    /// MBL（Maximum Buffer Length）を計算する（8.12.2）。MBLI が 0 または FSCI 不明なら `None`。
+    /// Computes Maximum Buffer Length (Section 8.12.2); returns `None` if MBLI is 0 or FSCI is unknown.
     pub const fn max_buffer_length(&self) -> Option<usize> {
         if self.mbli == 0 {
             return None;
@@ -1004,7 +1004,7 @@ impl AttrResponseHeader {
     }
 }
 
-/// `TNE_Capability` レスポンス（附属書 G G.2.2）。
+/// `TNE_Capability` response (Annex G.2.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TneCapability {
     pub supported: bool,
@@ -1020,7 +1020,7 @@ impl TneCapability {
     }
 }
 
-/// `TNE_Activation` レスポンス（附属書 G G.2.3）。
+/// `TNE_Activation` response (Annex G.2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TneActivation {
     pub supported: bool,
@@ -1037,21 +1037,21 @@ impl TneActivation {
         }
     }
 
-    /// G.2.6 ステップ b: `(b2, b1)` が `b"11"` の場合のみ `TNE_NonceExchange` へ進んでよい。
+    /// Annex G.2.6 step b: returns `true` only when `(b2, b1) == 0b11` (ready for `TNE_NonceExchange`).
     pub const fn can_proceed(&self) -> bool {
         self.supported && self.activated
     }
 }
 
-/// TNE（時間制限付きノンス交換法）による近接検証結果（附属書 G）。
+/// Result of Annex G TNE (Timed Nonce Exchange) proximity verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TneResult {
-    /// PCD が生成・送信した 4 バイトノンス。
+    /// 4-byte nonce generated and sent by the PCD.
     pub pcd_nonce: [u8; 4],
-    /// PICC が返却した 4 バイトノンス。
+    /// 4-byte nonce returned by the PICC.
     pub picc_nonce: [u8; 4],
-    /// PCD 側で計測した `TNE_NonceExchange` 応答時間（µs）。
+    /// `TNE_NonceExchange` round-trip time measured by the PCD (µs).
     pub pcd_response_time_us: u16,
-    /// PICC 側から `TNE_TimingExchange` で返却された応答時間（µs、リトルエンディアンデコード済み）。
+    /// Response time reported by the PICC via `TNE_TimingExchange` (µs, decoded LE).
     pub picc_response_time_us: u16,
 }

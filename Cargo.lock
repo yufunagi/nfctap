@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "proxcard"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ctrlc",
  "proxcard-core",
@@ -161,14 +161,14 @@ dependencies = [
 
 [[package]]
 name = "proxcard-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "proxcard-pcsc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-core",
  "getrandom",

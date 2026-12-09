@@ -1,13 +1,47 @@
-//! ISO/IEC 7816-4 APDU 構築・解析および高レベル `Iso7816Card`（Type A / Type B 共通）。
+//! ISO/IEC 7816-4 APDU encoding/decoding and [`Iso7816Card`] (Type A / Type B).
 //!
-//! `61 XX`（GET RESPONSE 継続読出し）および `6C XX`（Le 自動再送）を自動ハンドリングします。
+//! Automatically handles `6C XX` (wrong `Le` retry) and `61 XX` (`GET RESPONSE` chaining).
 
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
 use crate::error::{CoreError, Iso7816StatusError};
 
-/// ISO/IEC 7816-4 コマンド APDU（Short / Extended Lc・Le 自動対応）。
+/// ISO/IEC 7816-4 standard interindustry class byte (`0x00`).
+pub const CLA_ISO7816: u8 = 0x00;
+/// `VERIFY` instruction (`0x20`).
+pub const INS_VERIFY: u8 = 0x20;
+/// `SELECT` instruction (`0xA4`).
+pub const INS_SELECT: u8 = 0xA4;
+/// `READ BINARY` instruction (`0xB0`).
+pub const INS_READ_BINARY: u8 = 0xB0;
+/// `GET RESPONSE` instruction (`0xC0`).
+pub const INS_GET_RESPONSE: u8 = 0xC0;
+/// `GET DATA` instruction (`0xCA`).
+pub const INS_GET_DATA: u8 = 0xCA;
+
+/// Status word SW1 indicating more response bytes are available via `GET RESPONSE`.
+pub const SW1_MORE_DATA: u8 = 0x61;
+/// Status word SW1 indicating wrong `Le` (exact length is in `SW2`).
+pub const SW1_WRONG_LE: u8 = 0x6C;
+/// Status word indicating normal completion (`90 00`).
+pub const SW_OK: [u8; 2] = [0x90, 0x00];
+
+#[cfg(feature = "alloc")]
+const MAX_GET_RESPONSE_ROUNDS: u8 = 64;
+#[cfg(feature = "alloc")]
+const MAX_READ_BINARY_CAPACITY: usize = 0x8000;
+
+/// Result of querying PIN retry status via an empty `VERIFY` command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PinStatus {
+    /// PIN is already verified (`SW = 90 00`).
+    Verified,
+    /// PIN is not verified; contains the remaining retry counter (`SW = 63 CX`).
+    RetriesLeft(u8),
+}
+
+/// ISO/IEC 7816-4 command APDU supporting both short and extended `Lc`/`Le` encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandApdu<'a> {
     pub cla: u8,
@@ -15,11 +49,13 @@ pub struct CommandApdu<'a> {
     pub p1: u8,
     pub p2: u8,
     pub data: &'a [u8],
-    /// 期待レスポンス長（`Some(0)` は Short APDU では `Le = 0x00`（最大 256B）、Extended では `0x0000`（最大 65536B））。
+    /// Expected response length (`Some(0)` encodes `Le = 0x00` for short APDUs,
+    /// requesting up to 256 bytes, or `0x0000` for extended APDUs).
     pub le: Option<usize>,
 }
 
 impl<'a> CommandApdu<'a> {
+    /// Creates a Case 1 command APDU with empty data and no `Le`.
     pub const fn new(cla: u8, ins: u8, p1: u8, p2: u8) -> Self {
         Self {
             cla,
@@ -31,17 +67,22 @@ impl<'a> CommandApdu<'a> {
         }
     }
 
+    /// Attaches command data (`Lc` + data field).
     pub const fn with_data(mut self, data: &'a [u8]) -> Self {
         self.data = data;
         self
     }
 
+    /// Sets the expected response length (`Le`).
     pub const fn with_le(mut self, le: usize) -> Self {
         self.le = Some(le);
         self
     }
 
-    /// エンコード後のバイト数を計算する。
+    /// Computes the encoded byte length of this APDU.
+    ///
+    /// # Errors
+    /// Returns [`CoreError::InvalidParameter`] if `data.len() > 65535` or `le > 65536`.
     pub fn encoded_len(&self) -> Result<usize, CoreError> {
         let extended = self.is_extended()?;
         let mut len = 4;
@@ -72,7 +113,10 @@ impl<'a> CommandApdu<'a> {
         Ok(data_ext || le_ext)
     }
 
-    /// スライスへ APDU バイト列を書き込む（`#![no_std]` 対応）。
+    /// Encodes the command APDU into `out` (`#![no_std]` compatible).
+    ///
+    /// # Errors
+    /// Returns [`CoreError::BufferTooSmall`] or [`CoreError::InvalidParameter`].
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, CoreError> {
         let needed = self.encoded_len()?;
         if out.len() < needed {
@@ -123,6 +167,10 @@ impl<'a> CommandApdu<'a> {
         Ok(pos)
     }
 
+    /// Encodes the command APDU into a newly allocated `Vec<u8>`.
+    ///
+    /// # Errors
+    /// Returns [`CoreError::InvalidParameter`] if `data` or `le` exceeds ISO 7816 limits.
     #[cfg(feature = "alloc")]
     pub fn to_vec(&self) -> Result<Vec<u8>, CoreError> {
         let len = self.encoded_len()?;
@@ -132,7 +180,7 @@ impl<'a> CommandApdu<'a> {
     }
 }
 
-/// レスポンス APDU のスライスビュー（`#![no_std]`）。
+/// Zero-copy view of an ISO/IEC 7816-4 response APDU (`data || SW1 || SW2`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResponseApduRef<'a> {
     pub data: &'a [u8],
@@ -141,6 +189,10 @@ pub struct ResponseApduRef<'a> {
 }
 
 impl<'a> ResponseApduRef<'a> {
+    /// Parses a raw response APDU slice.
+    ///
+    /// # Errors
+    /// Returns [`CoreError::Iso7816ResponseTooShort`] if `raw.len() < 2`.
     pub fn parse(raw: &'a [u8]) -> Result<Self, CoreError> {
         if raw.len() < 2 {
             return Err(CoreError::Iso7816ResponseTooShort { len: raw.len() });
@@ -153,14 +205,20 @@ impl<'a> ResponseApduRef<'a> {
         })
     }
 
+    /// Returns `true` if `SW1 == 0x90` and `SW2 == 0x00`.
     pub const fn is_ok(&self) -> bool {
-        self.sw1 == 0x90 && self.sw2 == 0x00
+        self.sw1 == SW_OK[0] && self.sw2 == SW_OK[1]
     }
 
+    /// Maps `(SW1, SW2)` to [`Iso7816StatusError`], returning `None` on `90 00`.
     pub const fn status_error(&self) -> Option<Iso7816StatusError> {
         Iso7816StatusError::from_sw(self.sw1, self.sw2)
     }
 
+    /// Returns the response payload on `90 00`, or [`CoreError::Iso7816Status`] otherwise.
+    ///
+    /// # Errors
+    /// Returns [`CoreError::Iso7816Status`] if `(sw1, sw2) != (0x90, 0x00)`.
     pub fn into_result(self) -> Result<&'a [u8], CoreError> {
         if let Some(err) = self.status_error() {
             return Err(CoreError::Iso7816Status(err));
@@ -169,9 +227,10 @@ impl<'a> ResponseApduRef<'a> {
     }
 }
 
-/// ISO/IEC 7816-4 / PC/SC 擬似 APDU 共通エラー型。
+/// Combined error type for ISO/IEC 7816-4 and PC/SC pseudo-APDU card operations.
 #[cfg(feature = "alloc")]
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ApduError<E> {
     #[error(transparent)]
     Core(#[from] CoreError),
@@ -179,15 +238,16 @@ pub enum ApduError<E> {
     Transport(E),
 }
 
-/// APDU 送受信トランスポートトレイト（`Iso7816Card` および `TypeAMemoryCard` で共有）。
+/// Raw APDU transport trait shared by [`Iso7816Card`] and [`crate::type_a::TypeAMemoryCard`].
 #[cfg(feature = "alloc")]
 pub trait ApduTransport {
     type Error;
 
+    /// Transmits a command APDU and returns the raw response APDU (including SW1/SW2).
     fn transmit_apdu(&mut self, apdu: &[u8]) -> Result<Vec<u8>, Self::Error>;
 }
 
-/// ISO/IEC 7816-4 高レベルカードハンドル（Type A / Type B 共通）。
+/// ISO/IEC 7816-4 smart card handle (Type A / Type B / contact).
 #[cfg(feature = "alloc")]
 #[derive(Debug)]
 pub struct Iso7816Card<T> {
@@ -196,18 +256,22 @@ pub struct Iso7816Card<T> {
 
 #[cfg(feature = "alloc")]
 impl<T> Iso7816Card<T> {
+    /// Wraps an APDU transport in an [`Iso7816Card`].
     pub const fn new(transport: T) -> Self {
         Self { transport }
     }
 
+    /// Borrows the underlying transport.
     pub fn transport(&self) -> &T {
         &self.transport
     }
 
+    /// Mutably borrows the underlying transport.
     pub fn transport_mut(&mut self) -> &mut T {
         &mut self.transport
     }
 
+    /// Consumes the card handle and returns the underlying transport.
     pub fn into_inner(self) -> T {
         self.transport
     }
@@ -215,23 +279,29 @@ impl<T> Iso7816Card<T> {
 
 #[cfg(feature = "alloc")]
 impl<T: ApduTransport> Iso7816Card<T> {
-    /// 生 APDU バイト列をそのまま送受信する（`61 XX` / `6C XX` 自動処理なし）。
+    /// Transmits raw APDU bytes without `61 XX` / `6C XX` handling.
+    ///
+    /// # Errors
+    /// Returns [`ApduError::Transport`] on transport failure.
     pub fn transmit_raw(&mut self, apdu: &[u8]) -> Result<Vec<u8>, ApduError<T::Error>> {
         self.transport
             .transmit_apdu(apdu)
             .map_err(ApduError::Transport)
     }
 
-    /// コマンド APDU を送信し、`6C XX`（Le 自動再送）および `61 XX`（GET RESPONSE 継続読出し）を
-    /// 自動処理した上で、成功時（`90 00`）のレスポンスデータを返す。
+    /// Sends a [`CommandApdu`], automatically handling `6C XX` retry and `61 XX`
+    /// `GET RESPONSE` chaining, and returns the concatenated response payload on `90 00`.
+    ///
+    /// # Errors
+    /// Returns [`ApduError::Core`] on protocol or status-word error, or [`ApduError::Transport`].
     pub fn transmit(&mut self, cmd: &CommandApdu<'_>) -> Result<Vec<u8>, ApduError<T::Error>> {
         let mut current = *cmd;
         let raw = self.transmit_raw(&current.to_vec()?)?;
         let mut parsed = ResponseApduRef::parse(&raw)?;
 
-        // 6C XX: 正しい Le を指定して再送（1 回のみ）
+        // 6C XX: retry once with the card-indicated Le
         let raw_retry;
-        if parsed.sw1 == 0x6C {
+        if parsed.sw1 == SW1_WRONG_LE {
             let correct_le = if parsed.sw2 == 0x00 {
                 256
             } else {
@@ -246,15 +316,19 @@ impl<T: ApduTransport> Iso7816Card<T> {
         let mut sw1 = parsed.sw1;
         let mut sw2 = parsed.sw2;
 
-        // 61 XX: GET RESPONSE (00 C0 00 00 XX) で後続データを自動連結
+        // 61 XX: chain GET RESPONSE (CLA C0 00 00 XX)
         let mut rounds = 0u8;
-        while sw1 == 0x61 {
+        while sw1 == SW1_MORE_DATA {
             rounds = rounds.saturating_add(1);
-            if rounds > 64 {
-                return Err(CoreError::Transport("excessive 61 XX GET RESPONSE chaining").into());
+            if rounds > MAX_GET_RESPONSE_ROUNDS {
+                return Err(CoreError::ResponseChainingExceeded {
+                    max_rounds: MAX_GET_RESPONSE_ROUNDS,
+                }
+                .into());
             }
             let next_le = if sw2 == 0x00 { 256 } else { sw2 as usize };
-            let get_resp = CommandApdu::new(current.cla, 0xC0, 0x00, 0x00).with_le(next_le);
+            let get_resp =
+                CommandApdu::new(current.cla, INS_GET_RESPONSE, 0x00, 0x00).with_le(next_le);
             let more = self.transmit_raw(&get_resp.to_vec()?)?;
             let more_parsed = ResponseApduRef::parse(&more)?;
             acc.extend_from_slice(more_parsed.data);
@@ -268,32 +342,44 @@ impl<T: ApduTransport> Iso7816Card<T> {
         Ok(acc)
     }
 
-    /// DF（アプリケーション）を AID（DF 名）で選択する（`SELECT` `00 A4 04 0C`、FCI なし）。
+    /// Selects a DF (application) by AID without returning FCI (`00 A4 04 0C`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if the card rejects the selection or transport fails.
     pub fn select_aid(&mut self, aid: &[u8]) -> Result<(), ApduError<T::Error>> {
-        let cmd = CommandApdu::new(0x00, 0xA4, 0x04, 0x0C).with_data(aid);
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_SELECT, 0x04, 0x0C).with_data(aid);
         self.transmit(&cmd)?;
         Ok(())
     }
 
-    /// DF（アプリケーション）を AID で選択し、FCI レスポンスデータを取得する（`00 A4 04 00`）。
+    /// Selects a DF (application) by AID and returns its FCI data (`00 A4 04 00`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if the card rejects the selection or transport fails.
     pub fn select_aid_with_fci(&mut self, aid: &[u8]) -> Result<Vec<u8>, ApduError<T::Error>> {
-        let cmd = CommandApdu::new(0x00, 0xA4, 0x04, 0x00)
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_SELECT, 0x04, 0x00)
             .with_data(aid)
             .with_le(0);
         self.transmit(&cmd)
     }
 
-    /// カレント DF 配下の EF を 2 バイトファイル識別子で選択する（`SELECT` `00 A4 02 0C`）。
+    /// Selects an EF under the current DF by 2-byte file identifier (`00 A4 02 0C`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if the file is not found or transport fails.
     pub fn select_ef(&mut self, ef_id: u16) -> Result<(), ApduError<T::Error>> {
         let fid = ef_id.to_be_bytes();
-        let cmd = CommandApdu::new(0x00, 0xA4, 0x02, 0x0C).with_data(&fid);
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_SELECT, 0x02, 0x0C).with_data(&fid);
         self.transmit(&cmd)?;
         Ok(())
     }
 
-    /// 選択中 EF からバイナリデータを読み出す（`READ BINARY` `00 B0`）。
+    /// Reads binary data from the currently selected EF (`READ BINARY` `00 B0`).
     ///
-    /// 256 バイトを超える指定時は自動的に複数回へ分割して連結する。
+    /// Requests larger than 256 bytes are automatically split into chunks.
+    ///
+    /// # Errors
+    /// Returns [`CoreError::InvalidParameter`] if `offset > 0x7FFF` or the offset overflows.
     pub fn read_binary(&mut self, offset: u16, len: usize) -> Result<Vec<u8>, ApduError<T::Error>> {
         if offset > 0x7FFF {
             return Err(CoreError::InvalidParameter("READ BINARY offset must be <= 0x7FFF").into());
@@ -301,7 +387,7 @@ impl<T: ApduTransport> Iso7816Card<T> {
         if len == 0 {
             return Ok(Vec::new());
         }
-        let mut out = Vec::with_capacity(len);
+        let mut out = Vec::with_capacity(len.min(MAX_READ_BINARY_CAPACITY));
         let mut cur_off = offset as usize;
         while out.len() < len {
             let remaining = len - out.len();
@@ -313,7 +399,7 @@ impl<T: ApduTransport> Iso7816Card<T> {
             }
             let p1 = ((cur_off >> 8) & 0x7F) as u8;
             let p2 = (cur_off & 0xFF) as u8;
-            let cmd = CommandApdu::new(0x00, 0xB0, p1, p2).with_le(chunk);
+            let cmd = CommandApdu::new(CLA_ISO7816, INS_READ_BINARY, p1, p2).with_le(chunk);
             let part = self.transmit(&cmd)?;
             if part.is_empty() {
                 break;
@@ -328,31 +414,40 @@ impl<T: ApduTransport> Iso7816Card<T> {
         Ok(out)
     }
 
-    /// `GET DATA` コマンド（`00 CA <P1> <P2>`）を実行する。
+    /// Executes `GET DATA` (`00 CA <p1> <p2> 00`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on status-word or transport failure.
     pub fn get_data(&mut self, p1: u8, p2: u8) -> Result<Vec<u8>, ApduError<T::Error>> {
-        let cmd = CommandApdu::new(0x00, 0xCA, p1, p2).with_le(0);
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_GET_DATA, p1, p2).with_le(0);
         self.transmit(&cmd)
     }
 
-    /// `VERIFY` コマンド（`00 20 00 <P2>`）で PIN を照合する。
+    /// Verifies a PIN (`VERIFY` `00 20 00 <p2>`).
     ///
-    /// PIN 不一致時は `CoreError::Iso7816Status(Iso7816StatusError::VerificationFailed { retries_left })` を返す。
+    /// On mismatch, returns `CoreError::Iso7816Status(Iso7816StatusError::VerificationFailed { retries_left })`.
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on verification failure or transport error.
     pub fn verify_pin(&mut self, p2: u8, pin: &[u8]) -> Result<(), ApduError<T::Error>> {
-        let cmd = CommandApdu::new(0x00, 0x20, 0x00, p2).with_data(pin);
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_VERIFY, 0x00, p2).with_data(pin);
         self.transmit(&cmd)?;
         Ok(())
     }
 
-    /// `VERIFY` 空送信（`00 20 00 <P2>`）で PIN の残り試行回数を確認する。
+    /// Queries the PIN verification status using an empty `VERIFY` (`00 20 00 <p2>`).
     ///
-    /// カードが `63 CX` を返した場合は残り回数を `Ok(retries_left)` で返し、`90 00` なら認証済みとして `Ok(0xFF)` を返す。
-    pub fn pin_retries_left(&mut self, p2: u8) -> Result<u8, ApduError<T::Error>> {
-        let cmd = CommandApdu::new(0x00, 0x20, 0x00, p2);
+    /// Returns [`PinStatus::Verified`] on `90 00`, or [`PinStatus::RetriesLeft`] on `63 CX`.
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] for any other status word or transport failure.
+    pub fn pin_retries_left(&mut self, p2: u8) -> Result<PinStatus, ApduError<T::Error>> {
+        let cmd = CommandApdu::new(CLA_ISO7816, INS_VERIFY, 0x00, p2);
         match self.transmit(&cmd) {
-            Ok(_) => Ok(0xFF),
+            Ok(_) => Ok(PinStatus::Verified),
             Err(ApduError::Core(CoreError::Iso7816Status(
                 Iso7816StatusError::VerificationFailed { retries_left },
-            ))) => Ok(retries_left),
+            ))) => Ok(PinStatus::RetriesLeft(retries_left)),
             Err(e) => Err(e),
         }
     }

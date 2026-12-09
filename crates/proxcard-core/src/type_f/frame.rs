@@ -1,16 +1,20 @@
-//! JIS X 6319-4:2026 フレーム形式（6.3: LEN フィールドおよび CRC-16/XMODEM）。
+//! JIS X 6319-4:2026 frame format (Section 6.3: leading `LEN` byte and CRC-16/XMODEM).
 
 use crate::error::CoreError;
 
-/// データフィールド（メッセージ部）の最大バイト数（6.3.3: `n <= 254`）。
+/// Maximum data field (message) length in bytes (Section 6.3.3: `n <= 254`).
 pub const MAX_MESSAGE_LEN: usize = 254;
 
-/// 情報フィールド（LEN 1B + メッセージ最大 254B）の最大バイト数。
+/// Maximum information field (`LEN` 1B + message up to 254B) length in bytes.
 pub const MAX_INFO_FIELD_LEN: usize = 255;
 
-/// PC/SC 透過ペイロード向けにメッセージ先頭へ `LEN` (`n + 1`) を自動付与して書き込む。
+/// Prepends the leading `LEN` byte (`message.len() + 1`) for PC/SC transparent payloads.
 ///
-/// 戻り値は書き込んだ総バイト数（`message.len() + 1`）。
+/// Returns the total number of bytes written (`message.len() + 1`).
+///
+/// # Errors
+/// Returns [`CoreError::FrameTooLarge`] if `message.len() > 254`, or
+/// [`CoreError::BufferTooSmall`] if `out` is too short.
 pub fn encode_len_frame(message: &[u8], out: &mut [u8]) -> Result<usize, CoreError> {
     if message.len() > MAX_MESSAGE_LEN {
         return Err(CoreError::FrameTooLarge { len: message.len() });
@@ -27,7 +31,10 @@ pub fn encode_len_frame(message: &[u8], out: &mut [u8]) -> Result<usize, CoreErr
     Ok(total)
 }
 
-/// 先頭 `LEN` 付き情報フィールドを検証し、データフィールド（メッセージ部）のスライスを返す。
+/// Validates a `LEN`-prefixed information field and returns the message payload slice.
+///
+/// # Errors
+/// Returns [`CoreError::InvalidFrameLength`] if `frame` is empty, `LEN == 0`, or truncated.
 pub fn decode_len_frame(frame: &[u8]) -> Result<&[u8], CoreError> {
     if frame.is_empty() {
         return Err(CoreError::InvalidFrameLength {
@@ -45,9 +52,9 @@ pub fn decode_len_frame(frame: &[u8]) -> Result<&[u8], CoreError> {
     Ok(&frame[1..declared])
 }
 
-/// JIS X 6319-4:2026 6.3.4 準拠の CRC-16（$X^{16} + X^{12} + X^5 + 1$, 初期値 `0x0000`）。
+/// Computes JIS X 6319-4:2026 Section 6.3.4 CRC-16 (`X^16 + X^12 + X^5 + 1`, init `0x0000`).
 ///
-/// 情報フィールド（`LEN` + データフィールド）の全バイトから算出する。
+/// Computed over the entire information field (`LEN` + message bytes).
 pub fn crc16_jis6319(info_field: &[u8]) -> u16 {
     let mut crc: u16 = 0x0000;
     for &byte in info_field {
@@ -63,7 +70,11 @@ pub fn crc16_jis6319(info_field: &[u8]) -> u16 {
     crc
 }
 
-/// 情報フィールド + 2 バイト CRC（ビッグエンディアン）の検証を行い、メッセージ部を返す。
+/// Validates a `LEN`-prefixed information field followed by a 2-byte big-endian CRC-16.
+///
+/// # Errors
+/// Returns [`CoreError::InvalidFrameLength`] if truncated, or [`CoreError::CrcMismatch`]
+/// if the checksum does not match.
 pub fn decode_len_frame_with_crc(raw: &[u8]) -> Result<&[u8], CoreError> {
     if raw.len() < 3 {
         return Err(CoreError::InvalidFrameLength {

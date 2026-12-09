@@ -1,4 +1,4 @@
-//! JIS X 6319-4:2026（Type F 高速処理用近接型 IC カード）プロトコル実装。
+//! JIS X 6319-4:2026 (Type F / FeliCa) contactless smart card protocol implementation.
 
 #[cfg(feature = "alloc")]
 pub mod card;

@@ -1,26 +1,24 @@
-//! 構造化エラー定義（JIS X 6319-4:2026 ステータスフラグおよび ISO/IEC 7816-4 SW1/SW2 対応）。
+//! Structured error types for JIS X 6319-4:2026 status flags and ISO/IEC 7816-4 SW1/SW2.
 
 use core::fmt;
 use thiserror::Error;
 
-/// JIS X 6319-4:2026 10.5.3（図 53）に基づくステータスフラグ 1 の誤り発生箇所。
+/// Error block location decoded from JIS X 6319-4:2026 Status Flag 1 (Section 10.5.3).
 ///
-/// - `0x00` は正常終了でありエラーとしては生成されない。
-/// - `0xFF` はブロックリストに依存しない誤り（[`Self::NonBlockSpecific`]）。
-/// - それ以外の値は `b1` (LSB = `1 << 0`) を `(8n + 0)` 番目、`b8` (MSB = `1 << 7`) を `(8n + 7)` 番目とする
-///   ビットマスク（[`Self::BlockMask`]）として保持する。
+/// - `0x00` indicates success and never produces an `ErrorBlockLocation`.
+/// - `0xFF` indicates a non-block-specific error ([`Self::NonBlockSpecific`]).
+/// - Any other value is a bitmask ([`Self::BlockMask`]) where bit `k` (`1 << k`, LSB = 0)
+///   corresponds to block list position `(8n + k)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorBlockLocation {
-    /// ブロックリストの `(8n + k)` 番目（`k = 0..8`）に対応するビットマスク。
-    ///
-    /// ビット `k`（`1 << k`）が `1` の位置で誤りが発生したことを示す。
+    /// Modulo-8 bitmask of failing block list positions (`bit k` = position `8n + k`).
     BlockMask(u8),
-    /// ブロックリストに依存しない誤り（ステータスフラグ 1 = `0xFF`）。
+    /// Non-block-specific error (Status Flag 1 = `0xFF`).
     NonBlockSpecific,
 }
 
 impl ErrorBlockLocation {
-    /// ステータスフラグ 1 の生バイトから生成する（`0x00` の場合は `None`）。
+    /// Decodes Status Flag 1 into an error location (`0x00` returns `None`).
     pub const fn from_flag1(flag1: u8) -> Option<Self> {
         match flag1 {
             0x00 => None,
@@ -29,7 +27,7 @@ impl ErrorBlockLocation {
         }
     }
 
-    /// ステータスフラグ 1 の生バイトへ戻す。
+    /// Converts back to the raw Status Flag 1 byte.
     pub const fn to_flag1(self) -> u8 {
         match self {
             Self::BlockMask(mask) => mask,
@@ -37,7 +35,7 @@ impl ErrorBlockLocation {
         }
     }
 
-    /// ブロックリスト内の位置 `index`（0 始まり）のモジュロ 8 ビットが立っているかを判定する。
+    /// Returns `true` if the bit corresponding to 0-based block list position `index` is set.
     pub const fn matches_block_index(self, index: usize) -> bool {
         match self {
             Self::BlockMask(mask) => (mask & (1u8 << (index % 8))) != 0,
@@ -45,8 +43,9 @@ impl ErrorBlockLocation {
         }
     }
 
-    /// 誤りが報告されたモジュロ 8 位置（`0..8`）を昇順に返すイテレータ。
-    /// `NonBlockSpecific` の場合は空イテレータを返す。
+    /// Iterates over the set modulo-8 bit positions (`0..8`) in ascending order.
+    ///
+    /// Returns an empty iterator for [`Self::NonBlockSpecific`].
     pub fn positions_mod8(self) -> impl Iterator<Item = u8> {
         let mask = match self {
             Self::BlockMask(m) => m,
@@ -78,26 +77,26 @@ impl fmt::Display for ErrorBlockLocation {
     }
 }
 
-/// JIS X 6319-4:2026 10.5.3（表 11）に基づくステータスフラグ 2 の意味分類。
+/// JIS X 6319-4:2026 Status Flag 2 classification (Section 10.5.3, Table 11).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StatusCodeKind {
-    /// `0x00`: 正常終了（通常は `flag1 != 0x00` と組み合わされないが念のため表現）。
+    /// `0x00`: Success.
     Success,
-    /// `0x01`: 加減算誤り（減算結果が負、または戻入れ時のオーバフロー）。
+    /// `0x01`: Purse arithmetic error (underflow on decrement or overflow on cashback).
     PurseArithmeticError,
-    /// `0x02`: 戻入れ誤り（直前の減算値が戻入れデータより小さい）。
+    /// `0x02`: Cashback error (cashback amount exceeds the previous decrement amount).
     CashbackError,
-    /// `0x70`: 記憶域誤り（書込みエラーまたはビット化け）。
+    /// `0x70`: Memory error (write failure or corrupted storage).
     MemoryError,
-    /// `0x71`: 書込み回数オーバ（許容回数を超過）。
+    /// `0x71`: Write count exceeded.
     WriteCountExceeded,
-    /// 上記以外の RFU 値。
+    /// Reserved for future use / vendor-specific status byte.
     Rfu(u8),
 }
 
 impl StatusCodeKind {
-    /// ステータスフラグ 2 の生バイトから変換する。
+    /// Decodes a raw Status Flag 2 byte.
     pub const fn from_flag2(flag2: u8) -> Self {
         match flag2 {
             0x00 => Self::Success,
@@ -109,7 +108,7 @@ impl StatusCodeKind {
         }
     }
 
-    /// ステータスフラグ 2 の生バイトへ戻す。
+    /// Encodes back to the raw Status Flag 2 byte.
     pub const fn to_flag2(self) -> u8 {
         match self {
             Self::Success => 0x00,
@@ -135,7 +134,7 @@ impl fmt::Display for StatusCodeKind {
     }
 }
 
-/// Type F コマンドのステータスフラグ 1・2 によるエラー詳細。
+/// Detailed PICC error parsed from Type F Status Flag 1 and Status Flag 2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("PICC status error: flag1=0x{flag1:02X} ({location}), flag2=0x{flag2:02X} ({kind})")]
 pub struct StatusFlagError {
@@ -146,7 +145,7 @@ pub struct StatusFlagError {
 }
 
 impl StatusFlagError {
-    /// `flag1` が非ゼロの場合に `StatusFlagError` を構築する。
+    /// Constructs a [`StatusFlagError`] if `flag1` is non-zero; returns `None` on success.
     pub const fn from_flags(flag1: u8, flag2: u8) -> Option<Self> {
         let Some(location) = ErrorBlockLocation::from_flag1(flag1) else {
             return None;
@@ -160,7 +159,7 @@ impl StatusFlagError {
     }
 }
 
-/// ISO/IEC 7816-4 レスポンス APDU の SW1/SW2 ステータスエラー。
+/// ISO/IEC 7816-4 response APDU status word (`SW1`/`SW2`) error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum Iso7816StatusError {
@@ -201,7 +200,7 @@ pub enum Iso7816StatusError {
 }
 
 impl Iso7816StatusError {
-    /// SW1/SW2 からエラーへ変換する（`90 00` は `None`）。
+    /// Maps `(sw1, sw2)` to an error, returning `None` for `90 00` (success).
     pub const fn from_sw(sw1: u8, sw2: u8) -> Option<Self> {
         match (sw1, sw2) {
             (0x90, 0x00) => None,
@@ -228,67 +227,71 @@ impl Iso7816StatusError {
     }
 }
 
-/// `proxcard-core` の共通エラー型。
+/// Protocol-level error type for `proxcard-core`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum CoreError {
-    /// 出力バッファの長さが不足している。
+    /// Caller-supplied output buffer is too small.
     #[error("output buffer too small: needed {needed} bytes, available {available} bytes")]
     BufferTooSmall { needed: usize, available: usize },
 
-    /// データフィールド長が JIS X 6319-4 フレーム上限（254 バイト）を超過した。
+    /// Payload exceeds the JIS X 6319-4 maximum message length (254 bytes).
     #[error("payload exceeds maximum JIS X 6319-4 message length (254 bytes): {len} bytes")]
     FrameTooLarge { len: usize },
 
-    /// 受信フレームの LEN フィールドやサイズが不正。
+    /// Received frame length or leading `LEN` byte is invalid.
     #[error("invalid frame length: expected {expected} bytes, got {actual} bytes")]
     InvalidFrameLength { expected: usize, actual: usize },
 
-    /// 受信フレームの CRC-16/XMODEM が不一致。
+    /// Received CRC-16/XMODEM checksum does not match the computed value.
     #[error("CRC mismatch: expected 0x{expected:04X}, computed 0x{actual:04X}")]
     CrcMismatch { expected: u16, actual: u16 },
 
-    /// レスポンスコードが期待値と一致しない。
+    /// Response command code does not match the expected value.
     #[error("unexpected response code: expected {expected:02X?}, got {actual:02X?}")]
     UnexpectedResponseCode { expected: [u8; 2], actual: [u8; 2] },
 
-    /// レスポンスに含まれる PICC 識別子が期待値と一致しない。
+    /// Response PICC identifier does not match the expected card.
     #[error("PICC identifier mismatch")]
     PiccIdMismatch,
 
-    /// コマンドパラメータや入力値が規格の制約に違反している。
+    /// Command parameter violates protocol constraints.
     #[error("invalid parameter: {0}")]
     InvalidParameter(&'static str),
 
-    /// サービスコードのアクセス制御処理区分が要求操作と適合しない。
+    /// Service code access control bits do not permit the requested operation.
     #[error("invalid access control for service 0x{service:04X}: {reason}")]
     InvalidAccessControl { service: u16, reason: &'static str },
 
-    /// 相互認証済みセッションに登録されていないサービスコードが指定された。
+    /// Service code was not registered during mutual authentication.
     #[error("service 0x{service:04X} was not included in the authenticated service list")]
     UnauthenticatedService { service: u16 },
 
-    /// PICC からエラーを示すステータスフラグが返却された。
+    /// PICC returned a non-zero Status Flag 1.
     #[error(transparent)]
     StatusFlag(#[from] StatusFlagError),
 
-    /// 暗号プロバイダ（`CipherProvider`）が認証失敗または暗号処理エラーを返した。
+    /// Cipher provider reported an authentication or cryptographic failure.
     #[error("cipher provider error: {0}")]
     Crypto(&'static str),
 
-    /// TNE（リレー攻撃対策）が未対応または未活性化状態である。
+    /// TNE proximity verification is unsupported or not activated by the PICC.
     #[error("TNE is not supported or not activated (activation_info=0x{0:02X})")]
     TneNotActivated(u8),
 
-    /// ISO/IEC 7816-4 レスポンス APDU が不正またはエラーステータスを返した。
+    /// ISO/IEC 7816-4 response returned a non-`9000` status word.
     #[error(transparent)]
     Iso7816Status(#[from] Iso7816StatusError),
 
-    /// ISO/IEC 7816-4 レスポンス長が不足している（SW1/SW2 の 2 バイト未満）。
+    /// ISO/IEC 7816-4 response is shorter than 2 bytes (missing SW1/SW2).
     #[error("ISO 7816 response too short: {len} bytes")]
     Iso7816ResponseTooShort { len: usize },
 
-    /// 下位トランスポート層でエラーが発生した。
+    /// ISO/IEC 7816-4 `61 XX` `GET RESPONSE` chaining exceeded the safety limit.
+    #[error("ISO 7816 61 XX GET RESPONSE chaining exceeded safety limit ({max_rounds} rounds)")]
+    ResponseChainingExceeded { max_rounds: u8 },
+
+    /// Lower-level transport error.
     #[error("transport error: {0}")]
     Transport(&'static str),
 }

@@ -1,24 +1,24 @@
 //! # `proxcard-pcsc`
 //!
-//! Windows (`winscard.dll`) / Linux (`libpcsclite`) / macOS (`PCSC.framework`) で動作する
-//! クロスプラットフォーム PC/SC トランスポート層および同期・非同期カード監視クレート。
+//! Cross-platform PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`),
+//! CCID Transparent Session handling, and blocking/async multi-reader watchers.
 //!
-//! ## アーキテクチャ
-//! - **Type F 透過セッション（[`PcscTypeFCard`] / [`TypeFSession`]）**:
-//!   Windows / Linux では `ShareMode::Direct` + CCID Escape（Linux は `CM_IOCTL_GET_FEATURE_REQUEST`
-//!   による動的取得）を優先使用し、非対応リーダーや macOS では `SCardBeginTransaction` + `SCardTransmit`
-//!   およびリーダー方言（ACS PN532 / Sony PaSoRi）へ自動フォールバックします。
-//! - **カード監視（[`Watcher`] / [`AsyncWatcher`]）**:
-//!   複数リーダーのホットプラグ、Windows `SCardSvr` 停止からの自動復帰、および通常時 0ms 即時離脱検知＋
-//!   透過セッション終了直後のみのピンポイント RF 再確立猶予（[`WatcherOptions::post_session_grace`]）を提供します。
+//! ## Architecture
+//! - **Type F transparent sessions ([`PcscTypeFCard`] / [`TypeFSession`])**:
+//!   On Windows and Linux, prefers `ShareMode::Direct` + CCID Escape (dynamically discovered via
+//!   `CM_IOCTL_GET_FEATURE_REQUEST` on Linux) and falls back to `SCardBeginTransaction` +
+//!   `SCardTransmit` with ACS PN532 / Sony PaSoRi reader dialect fallbacks.
+//! - **Card watchers ([`Watcher`] / [`AsyncWatcher`])**:
+//!   Multi-reader hotplug, Windows `SCardSvr` stop/restart recovery, immediate (0 ms) physical
+//!   removal detection, and targeted post-session RF grace ([`WatcherOptions::post_session_grace`]).
 //!
-//! ## Feature フラグ
-//! | Feature | デフォルト | 説明 |
+//! ## Feature Flags
+//! | Feature | Default | Description |
 //! |---|---|---|
-//! | `tokio` | 有効 | `tokio` / `futures_core::Stream` 対応の [`AsyncWatcher`] を有効化 |
-//! | `tracing` | 無効 | APDU / CCID 送受信や `Watcher` 状態遷移を `tracing::trace!` / `tracing::debug!` で出力 |
+//! | `tokio` | Enabled | Enables [`AsyncWatcher`] (`tokio` + `futures_core::Stream`). |
+//! | `tracing` | Disabled | Emits structured `tracing::trace!` / `tracing::debug!` events for APDU/CCID frames and watcher transitions. |
 //!
-//! ## 使用例（同期 [`Watcher`]）
+//! ## Example (Blocking [`Watcher`])
 //! ```no_run
 //! use std::time::Duration;
 //! use proxcard_pcsc::{Card, CardEvent, CardOptions, ShareMode, Watcher, WatcherOptions};
@@ -45,6 +45,7 @@ pub mod card;
 pub mod error;
 pub mod transparent;
 pub mod watcher;
+pub(crate) mod watcher_state;
 
 #[cfg(feature = "tokio")]
 pub use async_watcher::AsyncWatcher;
