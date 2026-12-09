@@ -25,6 +25,8 @@ pub const CMD_WRITE: u8 = 0x08;
 pub const RSP_WRITE: u8 = 0x09;
 pub const CMD_SEARCH_SERVICE_CODE: u8 = 0x0A;
 pub const RSP_SEARCH_SERVICE_CODE: u8 = 0x0B;
+pub const CMD_REQUEST_SYSTEM_CODE: u8 = 0x0C;
+pub const RSP_REQUEST_SYSTEM_CODE: u8 = 0x0D;
 pub const CMD_AUTHENTICATION1: u8 = 0x10;
 pub const RSP_AUTHENTICATION1: u8 = 0x11;
 pub const CMD_AUTHENTICATION2: u8 = 0x12;
@@ -1129,4 +1131,57 @@ pub fn decode_search_service_code_response(
             end_service_code,
         }))
     }
+}
+
+// ============================================================================
+// Request System Code (0x0C / 0x0D)
+// ============================================================================
+
+/// `Request System Code` コマンド（`0x0C`）をエンコードする。
+///
+/// フレーム構成: `[LEN=0x0A, 0x0C, IDm(8B)]`。
+pub fn encode_request_system_code(picc_id: PiccId, out: &mut [u8]) -> Result<usize, CoreError> {
+    let mut msg = [0u8; 9];
+    msg[0] = CMD_REQUEST_SYSTEM_CODE;
+    msg[1..9].copy_from_slice(picc_id.as_bytes());
+    encode_len_frame(&msg, out)
+}
+
+/// `Request System Code` レスポンス（`0x0D`）をデコードし、`out` へシステムコード一覧（ビッグエンディアン）を書き込む。
+///
+/// 戻り値は書き込んだシステムコード数。
+pub fn decode_request_system_code_response(
+    frame: &[u8],
+    expected_picc_id: Option<PiccId>,
+    out: &mut [SystemCode],
+) -> Result<usize, CoreError> {
+    let msg = decode_len_frame(frame)?;
+    check_single_rsp_code(msg, RSP_REQUEST_SYSTEM_CODE)?;
+    if msg.len() < 10 {
+        return Err(CoreError::InvalidFrameLength {
+            expected: 10,
+            actual: msg.len(),
+        });
+    }
+    let actual_id = read_picc_id(&msg[1..9])?;
+    verify_picc_id(actual_id, expected_picc_id)?;
+    let count = usize::from(msg[9]);
+    let expected_len = 10 + count * 2;
+    if msg.len() < expected_len {
+        return Err(CoreError::InvalidFrameLength {
+            expected: expected_len,
+            actual: msg.len(),
+        });
+    }
+    if out.len() < count {
+        return Err(CoreError::BufferTooSmall {
+            needed: count,
+            available: out.len(),
+        });
+    }
+    for (i, slot) in out.iter_mut().take(count).enumerate() {
+        let base = 10 + i * 2;
+        *slot = SystemCode::from_be_bytes([msg[base], msg[base + 1]]);
+    }
+    Ok(count)
 }

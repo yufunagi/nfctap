@@ -13,17 +13,17 @@ use crate::error::CoreError;
 use super::commands::{
     decode_attr_response, decode_authentication1_response, decode_authentication2_response,
     decode_extended_response, decode_hlt_response, decode_read_response, decode_req_response,
-    decode_request_response, decode_request_service_response, decode_search_service_code_response,
-    decode_secure_read_plaintext, decode_secure_response_frame, decode_secure_write_plaintext,
-    decode_tne_activation_response, decode_tne_capability_response,
-    decode_tne_nonce_exchange_response, decode_tne_timing_exchange_response,
-    decode_vendor_response, decode_write_response, decode_wup_response, encode_attr,
-    encode_authentication1, encode_authentication2, encode_extended_command, encode_hlt,
-    encode_read, encode_req, encode_request_response, encode_request_service,
-    encode_search_service_code, encode_secure_command_frame, encode_secure_read_plaintext,
-    encode_secure_write_plaintext, encode_tne_activation, encode_tne_capability,
-    encode_tne_nonce_exchange, encode_tne_timing_exchange, encode_vendor_command, encode_write,
-    encode_wup,
+    decode_request_response, decode_request_service_response, decode_request_system_code_response,
+    decode_search_service_code_response, decode_secure_read_plaintext,
+    decode_secure_response_frame, decode_secure_write_plaintext, decode_tne_activation_response,
+    decode_tne_capability_response, decode_tne_nonce_exchange_response,
+    decode_tne_timing_exchange_response, decode_vendor_response, decode_write_response,
+    decode_wup_response, encode_attr, encode_authentication1, encode_authentication2,
+    encode_extended_command, encode_hlt, encode_read, encode_req, encode_request_response,
+    encode_request_service, encode_request_system_code, encode_search_service_code,
+    encode_secure_command_frame, encode_secure_read_plaintext, encode_secure_write_plaintext,
+    encode_tne_activation, encode_tne_capability, encode_tne_nonce_exchange,
+    encode_tne_timing_exchange, encode_vendor_command, encode_write, encode_wup,
 };
 use super::crypto::{Aes128Auth, Auth2Info, AuthScheme, CipherProvider, LegacyAuth};
 use super::frame::MAX_INFO_FIELD_LEN;
@@ -300,6 +300,21 @@ impl<T: TypeFTransport> TypeFCard<T> {
             }
         }
         Ok(entries)
+    }
+
+    /// `Request System Code` コマンド（`0x0C`）でカード内の全システムコード一覧を取得する。
+    ///
+    /// # Errors
+    /// - 事前に [`Self::poll`] 等で PICC 識別子が捕捉されていない場合（`CoreError::NotPolled`）
+    /// - カードが `0x0C` 非対応またはトランスポートエラー時
+    pub fn request_system_codes(&mut self) -> Result<Vec<SystemCode>, TypeFError<T::Error>> {
+        let picc_id = self.require_picc_id()?;
+        let mut buf = [0u8; 16];
+        let len = encode_request_system_code(picc_id, &mut buf)?;
+        let rsp = self.send(&buf[..len], CommandTiming::RequestResponse)?;
+        let mut out = [SystemCode(0); 32];
+        let count = decode_request_system_code_response(&rsp, Some(picc_id), &mut out)?;
+        Ok(out[..count].to_vec())
     }
 
     // ------------------------------------------------------------------------

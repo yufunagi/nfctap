@@ -895,3 +895,23 @@ fn search_service_code_enumeration() {
     );
     card.into_inner().assert_drained();
 }
+
+#[test]
+fn request_system_code_decodes_multiple_systems_be() {
+    let picc_id = PiccId([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+    let mut transport = MockTypeFTransport::new();
+
+    // 0x0C -> 0x0D: 2 systems (0x0003, 0xFE00) in Big-Endian
+    transport.expect(
+        &with_len(&[0x0C, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]),
+        &with_len(&[
+            0x0D, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x02, 0x00, 0x03, 0xFE, 0x00,
+        ]),
+    );
+
+    let mut card =
+        TypeFCard::with_identity(transport, picc_id, ResponseTimeDescriptor::DEFAULT_SAFE);
+    let systems = card.request_system_codes().unwrap();
+    assert_eq!(systems, vec![SystemCode(0x0003), SystemCode(0xFE00)]);
+    card.into_inner().assert_drained();
+}

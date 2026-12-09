@@ -13,7 +13,7 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 - JIS X 6319-4:2026（Type F / FeliCa）
   - 捕捉・制御: `REQ`, `WUP`, `HLT`, `ATTR`
-  - サービス・モード確認: `RequestService`, `RequestResponse`, `SearchServiceCode`（`0x0A`）
+  - サービス・システム確認: `RequestService`, `RequestResponse`, `SearchServiceCode`（`0x0A`）, `RequestSystemCode`（`0x0C`）
   - 非暗号読み書き（`read`, 自動チャンク分割付き `read_blocks`, `write`）、加減算アクセス（`read_purse`, `decrement`, `cashback`）
   - `CipherProvider` トレイトによる相互認証・暗号通信（従来 Mode 2 / AES-128 Mode 2 New）
   - 附属書 G リレー攻撃対策（TNE 法、`TNE_NonceExchange` は正誤票に従い固定 65,535 µs タイムアウト）
@@ -102,7 +102,7 @@ async fn main() -> Result<(), proxcard::Error> {
 cargo run -p proxcard --example monitor
 ```
 
-非暗号領域の読み取り専用全ダンプ（Type A はページ `0x00` から終端まで、Type F は `0x0A` で列挙した認証不要サービスのみ）：
+全カードタイプ対応の読み取り専用ダンプ（Type A メモリ全ページ、Type F 全システム・認証不要サービス、ISO/IEC 7816-4 UID/ATS・公開 AID・NDEF Type 4）：
 
 ```bash
 cargo run -p proxcard --example dump

@@ -17,7 +17,7 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 - ISO/IEC 7816-4 (Type A / Type B): `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange with automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining
 - JIS X 6319-4:2026 (Type F / FeliCa):
   - Polling and control: `REQ`, `WUP`, `HLT`, `ATTR`
-  - Discovery and mode queries: `RequestService`, `RequestResponse`, `SearchServiceCode` (`0x0A`)
+  - Discovery and mode queries: `RequestService`, `RequestResponse`, `SearchServiceCode` (`0x0A`), `RequestSystemCode` (`0x0C`)
   - Plaintext read/write (`read`, `read_blocks` with automatic chunking, `write`) and purse operations (`read_purse`, `decrement`, `cashback`)
   - Mutual authentication and encrypted channel via external `CipherProvider` trait (legacy Mode 2 and AES-128 Mode 2 New)
   - Annex G proximity verification (TNE), using the fixed 65,535 µs timeout for `TNE_NonceExchange`
@@ -105,7 +105,7 @@ Monitor reader and card events:
 cargo run -p proxcard --example monitor
 ```
 
-Read-only dump of unencrypted memory (Type A pages from `0x00`, or Type F unauthenticated services discovered via `0x0A`):
+Read-only dump of public/unencrypted memory across all card types (Type A memory pages, Type F all system codes & unauthenticated services, and ISO/IEC 7816-4 UID/ATS/public AIDs/NDEF Type 4):
 
 ```bash
 cargo run -p proxcard --example dump
