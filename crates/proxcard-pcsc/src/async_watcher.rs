@@ -63,6 +63,7 @@ impl AsyncWatcher {
     /// blocking Tokio worker threads.
     pub async fn shutdown(mut self) {
         self.rx.close();
+        while self.rx.try_recv().is_ok() {}
         if let Some(join_handle) = self.handle.cancel_and_take_join_handle() {
             let _ = tokio::task::spawn_blocking(move || {
                 let _ = join_handle.join();

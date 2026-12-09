@@ -150,7 +150,7 @@ async fn main() -> Result<(), proxcard::Error> {
     }
 
     println!("\n終了処理中（リーダーセッションを解放しています）...");
-    drop(watcher);
+    watcher.shutdown().await;
     println!("正常終了しました。");
     Ok(())
 }

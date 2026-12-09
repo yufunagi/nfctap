@@ -46,7 +46,7 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 ```toml
 [dependencies]
-proxcard = "0.1"
+proxcard = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 

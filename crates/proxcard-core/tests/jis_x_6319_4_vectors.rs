@@ -715,6 +715,47 @@ fn iso7816_auto_handles_6c_and_61_chaining() {
 }
 
 #[test]
+fn iso7816_pin_status_and_chaining_limit() {
+    use proxcard_core::iso7816::{ApduError, PinStatus};
+
+    let mut mock = MockApduTransport {
+        exchanges: VecDeque::new(),
+    };
+    // Empty VERIFY -> 90 00 (already verified)
+    mock.exchanges
+        .push_back((vec![0x00, 0x20, 0x00, 0x80], vec![0x90, 0x00]));
+    // Empty VERIFY -> 63 C2 (2 retries remaining)
+    mock.exchanges
+        .push_back((vec![0x00, 0x20, 0x00, 0x80], vec![0x63, 0xC2]));
+
+    let mut card = Iso7816Card::new(mock);
+    assert_eq!(card.pin_retries_left(0x80).unwrap(), PinStatus::Verified);
+    assert_eq!(
+        card.pin_retries_left(0x80).unwrap(),
+        PinStatus::RetriesLeft(2)
+    );
+
+    // 61 XX chaining beyond the 64-round safety limit must return ResponseChainingExceeded
+    let mut loop_mock = MockApduTransport {
+        exchanges: VecDeque::new(),
+    };
+    loop_mock
+        .exchanges
+        .push_back((vec![0x00, 0xCA, 0x00, 0x45, 0x00], vec![0x01, 0x61, 0x01]));
+    for _ in 0..64 {
+        loop_mock
+            .exchanges
+            .push_back((vec![0x00, 0xC0, 0x00, 0x00, 0x01], vec![0x02, 0x61, 0x01]));
+    }
+    let mut loop_card = Iso7816Card::new(loop_mock);
+    let err = loop_card.get_data(0x00, 0x45).unwrap_err();
+    assert!(matches!(
+        err,
+        ApduError::Core(CoreError::ResponseChainingExceeded { max_rounds: 64 })
+    ));
+}
+
+#[test]
 fn type_a_memory_pseudo_apdus() {
     let mut mock = MockApduTransport {
         exchanges: VecDeque::new(),

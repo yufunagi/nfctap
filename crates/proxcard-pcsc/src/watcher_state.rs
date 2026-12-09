@@ -11,7 +11,7 @@ pub(crate) const ACTIVE_SESSION_POLL_INTERVAL: Duration = Duration::from_millis(
 /// Pending card-removal state for a reader whose `EMPTY` transition occurred during or
 /// right after a transparent session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PendingRemoval {
+pub(crate) enum PendingRemoval {
     /// `EMPTY` observed while a transparent session is still active.
     DuringActiveSession,
     /// `EMPTY` observed after session end; waiting until the RF grace deadline.
@@ -20,7 +20,7 @@ pub enum PendingRemoval {
 
 /// Decision returned by [`WatcherStateMachine::on_present`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PresentDecision {
+pub(crate) enum PresentDecision {
     /// Reader was not previously marked present and ATR is non-empty: attempt to connect.
     ShouldConnect,
     /// Already present, recovered from RF glitch, or empty transient ATR: no connect needed.
@@ -29,7 +29,7 @@ pub enum PresentDecision {
 
 /// Decision returned by [`WatcherStateMachine::on_empty`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EmptyDecision {
+pub(crate) enum EmptyDecision {
     /// Physical removal outside any session grace window: emit `CardEvent::Removed` immediately.
     RemovedImmediately,
     /// Held pending session end or RF re-establishment grace window.
@@ -40,19 +40,19 @@ pub enum EmptyDecision {
 
 /// Pure state machine tracking present cards and post-session removal grace periods.
 #[derive(Debug, Default)]
-pub struct WatcherStateMachine {
+pub(crate) struct WatcherStateMachine {
     present_readers: HashSet<String>,
     pending_removals: HashMap<String, PendingRemoval>,
 }
 
 impl WatcherStateMachine {
     /// Creates an empty state machine.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Computes the next `get_status_change` wait timeout given any pending removals.
-    pub fn next_wait_timeout(&self, now: Instant) -> Duration {
+    pub(crate) fn next_wait_timeout(&self, now: Instant) -> Duration {
         self.pending_removals
             .values()
             .map(|pending| match *pending {
@@ -69,7 +69,7 @@ impl WatcherStateMachine {
     ///
     /// Returns `(decision, clear_ended_session)` where `clear_ended_session` is `true` if a
     /// pending post-session removal was cancelled by RF recovery.
-    pub fn on_present(&mut self, reader: &str, has_atr: bool) -> (PresentDecision, bool) {
+    pub(crate) fn on_present(&mut self, reader: &str, has_atr: bool) -> (PresentDecision, bool) {
         let recovered = self.pending_removals.remove(reader).is_some();
         if !self.present_readers.contains(reader) && has_atr {
             (PresentDecision::ShouldConnect, recovered)
@@ -79,12 +79,12 @@ impl WatcherStateMachine {
     }
 
     /// Marks `reader` as having an active card (after successful connect or non-transient error).
-    pub fn mark_present(&mut self, reader: String) {
+    pub(crate) fn mark_present(&mut self, reader: String) {
         self.present_readers.insert(reader);
     }
 
     /// Handles an `EMPTY` observation on `reader` at timestamp `now`.
-    pub fn on_empty(
+    pub(crate) fn on_empty(
         &mut self,
         reader: &str,
         session_state: Option<SessionState>,
@@ -121,7 +121,7 @@ impl WatcherStateMachine {
 
     /// Promotes any `DuringActiveSession` entries whose session has ended, and returns
     /// readers whose grace deadline has expired at `now`.
-    pub fn poll_expired_removals<F>(
+    pub(crate) fn poll_expired_removals<F>(
         &mut self,
         now: Instant,
         post_session_grace: Duration,
@@ -164,26 +164,26 @@ impl WatcherStateMachine {
     }
 
     /// Removes all state for a physically unplugged reader; returns `true` if a card was present.
-    pub fn on_reader_removed(&mut self, reader: &str) -> bool {
+    pub(crate) fn on_reader_removed(&mut self, reader: &str) -> bool {
         self.pending_removals.remove(reader);
         self.present_readers.remove(reader)
     }
 
     /// Drains all present readers and clears pending removals (e.g. on PC/SC service stop).
-    pub fn drain_all(&mut self) -> Vec<String> {
+    pub(crate) fn drain_all(&mut self) -> Vec<String> {
         self.pending_removals.clear();
         self.present_readers.drain().collect()
     }
 
     /// Returns `true` if `reader` is currently tracked as having a card present.
     #[cfg(test)]
-    pub fn is_present(&self, reader: &str) -> bool {
+    pub(crate) fn is_present(&self, reader: &str) -> bool {
         self.present_readers.contains(reader)
     }
 
     /// Returns the pending removal state for `reader`, if any.
     #[cfg(test)]
-    pub fn pending_removal(&self, reader: &str) -> Option<PendingRemoval> {
+    pub(crate) fn pending_removal(&self, reader: &str) -> Option<PendingRemoval> {
         self.pending_removals.get(reader).copied()
     }
 }
