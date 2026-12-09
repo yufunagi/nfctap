@@ -70,9 +70,9 @@ pub mod prelude {
         AccessControl, AccessMode, Aes128Auth, AnnexBCipherAdapter, AnnexBCipherCore, AttrBitRate,
         AttrParams, AttrResponse, Auth2Info, CipherProvider, DEFAULT_READ_CHUNK_SIZE, EdcMode,
         FileId, FrameSizeCode, LegacyAuth, PiccId, PiccMode, PollResponse, ProtocolCapability,
-        PurseBlock, RequestCode, RequestData, ResponseTimeDescriptor, SecureTypeFCard, ServiceCode,
-        SystemCode, TimeSlot, TneActivation, TneCapability, TneOptions, TneResult, TypeFCard,
-        WakeupResponse,
+        PurseBlock, RequestCode, RequestData, ResponseTimeDescriptor, SearchServiceEntry,
+        SecureTypeFCard, ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability,
+        TneOptions, TneResult, TypeFCard, WakeupResponse,
     };
     #[cfg(feature = "tokio")]
     pub use proxcard_pcsc::AsyncWatcher;

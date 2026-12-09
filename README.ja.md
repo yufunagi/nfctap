@@ -11,9 +11,9 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 ## 対応範囲
 
-- JIS X 6319-4:2026（Type F）
+- JIS X 6319-4:2026（Type F / FeliCa）
   - 捕捉・制御: `REQ`, `WUP`, `HLT`, `ATTR`
-  - サービス・モード確認: `RequestService`, `RequestResponse`
+  - サービス・モード確認: `RequestService`, `RequestResponse`, `SearchServiceCode`（`0x0A`）
   - 非暗号読み書き（`read`, 自動チャンク分割付き `read_blocks`, `write`）、加減算アクセス（`read_purse`, `decrement`, `cashback`）
   - `CipherProvider` トレイトによる相互認証・暗号通信（従来 Mode 2 / AES-128 Mode 2 New）
   - 附属書 G リレー攻撃対策（TNE 法、`TNE_NonceExchange` は正誤票に従い固定 65,535 µs タイムアウト）
@@ -21,9 +21,15 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 - ISO/IEC 7816-4（Type A / Type B）
   - `SELECT`（AID / EF）、`READ BINARY`、`GET DATA`、`VERIFY`、生 APDU 送受信
   - `6C XX` 自動再送および `61 XX` `GET RESPONSE` 自動連結
-- PC/SC Part 3 Type A メモリタグ（`FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`）
+- PC/SC Part 3 Type A メモリタグ（NTAG213 / 215 / 216, MIFARE Ultralight / Classic）: `FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`
 - PC/SC Part 3 ATR による自動判別（`Card::TypeF`, `Card::Iso7816`, `Card::TypeAMemory`）
 - 同期（`Watcher`）および `tokio` 非同期（`AsyncWatcher` / `futures_core::Stream`）の複数リーダー監視
+
+## 対応リーダー
+
+- **実機検証済み**: Sony FeliCa Port/PaSoRi 4.0（**RC-S300**）— Windows および Linux（`pcscd` / `libccid`）
+- **標準 PC/SC Part 3 / CCID 準拠リーダー**: PC/SC 2.01 Transparent Session（`FF C2`）対応リーダー（ACS ACR1252U、Identiv uTrust 3700 F 等）
+- **フォールバック対応**: `FF C2` 非対応リーダーでは ACS ACR122U / PN532 疑似 APDU（`FF 00 00 00 ... D4 42`）および Sony PaSoRi 透過 APDU（`FF FE`）へ自動フォールバック
 
 ## クレート構成
 
@@ -41,6 +47,8 @@ proxcard = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
+Type F（FeliCa）と Type A メモリタグ（NTAG / MIFARE）を同一の監視ループで扱う例：
+
 ```rust,no_run
 use proxcard::prelude::*;
 
@@ -57,15 +65,23 @@ async fn main() -> Result<(), proxcard::Error> {
         match event? {
             CardEvent::Touched { reader, card, .. } => {
                 println!("[{reader}] カード検知");
-                if let Card::TypeF(mut fcard) = card {
-                    let mut session = fcard.begin_session()?;
-                    let poll = session.poll(
-                        SystemCode::WILDCARD,
-                        RequestCode::SystemCode,
-                        TimeSlot::Slots1,
-                    )?;
-                    println!("PICC 識別子: {}", poll.picc_id);
-                    println!("現在モード: {:?}", session.current_mode()?);
+                match card {
+                    Card::TypeF(mut fcard) => {
+                        let mut session = fcard.begin_session()?;
+                        let poll = session.poll(
+                            SystemCode::WILDCARD,
+                            RequestCode::SystemCode,
+                            TimeSlot::Slots1,
+                        )?;
+                        println!("  Type F PICC ID: {}", poll.picc_id);
+                        println!("  現在モード: {:?}", session.current_mode()?);
+                    }
+                    Card::TypeAMemory(mut tag) => {
+                        println!("  Type A UID: {:02X?}", tag.uid()?);
+                        println!("  Page 4:     {:02X?}", tag.read_blocks(4, 4)?);
+                    }
+                    Card::Iso7816(_) => println!("  ISO/IEC 7816-4 カード"),
+                    _ => {}
                 }
             }
             CardEvent::Removed { reader } => println!("[{reader}] カード離脱"),
@@ -78,10 +94,18 @@ async fn main() -> Result<(), proxcard::Error> {
 }
 ```
 
-サンプル CLI の実行：
+## サンプル
+
+カード検知・種別判別モニター：
 
 ```bash
 cargo run -p proxcard --example monitor
+```
+
+非暗号領域の読み取り専用全ダンプ（Type A はページ `0x00` から終端まで、Type F は `0x0A` で列挙した認証不要サービスのみ）：
+
+```bash
+cargo run -p proxcard --example dump
 ```
 
 環境変数 `PROXCARD_TRACE=1` を指定すると、生の CCID / APDU 16 進フレームおよび `Watcher` の状態遷移を `stderr` へ出力します。構造化ログが必要な場合はオプショナルな `tracing` feature を有効にしてください。
@@ -138,6 +162,10 @@ cargo test --workspace --all-features
 ```bash
 cargo test -- --ignored --nocapture --test-threads=1
 ```
+
+## ロードマップ
+
+- `proxcard-usb`: PC/SC 2.01 CCID Transparent Session 非対応のリーダー（Sony RC-S380 等）向けに、`nusb` を用いたドライバレス USB 直接通信クレートを将来追加予定です。
 
 ## ライセンス
 

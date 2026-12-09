@@ -11,9 +11,9 @@ use proxcard_core::type_a::{MifareKeyType, TypeAMemoryCard};
 use proxcard_core::type_f::{
     AnnexBCipherAdapter, AnnexBCipherCore, AttrParams, BlockElement, CommandTiming, EdcMode,
     FileId, FrameSizeCode, PiccId, PiccMode, PurseBlock, RequestCode, RequestData,
-    ResponseTimeDescriptor, ServiceCode, SystemCode, TNE_NONCE_EXCHANGE_TIMEOUT_US, TimeSlot,
-    TneOptions, TypeFCard, TypeFError, TypeFTransport, commands, crc16_jis6319,
-    max_response_time_us,
+    ResponseTimeDescriptor, SearchServiceEntry, ServiceCode, SystemCode,
+    TNE_NONCE_EXCHANGE_TIMEOUT_US, TimeSlot, TneOptions, TypeFCard, TypeFError, TypeFTransport,
+    commands, crc16_jis6319, max_response_time_us,
 };
 
 /// 期待される送信フレーム（先頭 LEN 含む）とタイムアウトを検証し、事前登録済みレスポンスを返すモック。
@@ -844,5 +844,54 @@ fn read_blocks_auto_chunking_boundaries() {
     for (idx, block) in result.iter().enumerate() {
         assert_eq!(*block, [idx as u8; 16]);
     }
+    card.into_inner().assert_drained();
+}
+
+#[test]
+fn search_service_code_enumeration() {
+    let picc_id = PiccId([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+    let mut transport = MockTypeFTransport::new();
+
+    // Index 0 -> Area (area_code=0x0000, end=0xFFFE)
+    transport.expect(
+        &with_len(&[
+            0x0A, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x00,
+        ]),
+        &with_len(&[
+            0x0B, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x00, 0xFE, 0xFF,
+        ]),
+    );
+    // Index 1 -> Service 0x090F (LE: 0F 09)
+    transport.expect(
+        &with_len(&[
+            0x0A, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x01, 0x00,
+        ]),
+        &with_len(&[
+            0x0B, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x0F, 0x09,
+        ]),
+    );
+    // Index 2 -> Terminator 0xFFFF
+    transport.expect(
+        &with_len(&[
+            0x0A, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x02, 0x00,
+        ]),
+        &with_len(&[
+            0x0B, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xFF, 0xFF,
+        ]),
+    );
+
+    let mut card =
+        TypeFCard::with_identity(transport, picc_id, ResponseTimeDescriptor::DEFAULT_SAFE);
+    let entries = card.list_services().unwrap();
+    assert_eq!(
+        entries,
+        vec![
+            SearchServiceEntry::Area {
+                area_code: 0x0000,
+                end_service_code: 0xFFFE,
+            },
+            SearchServiceEntry::Service(ServiceCode(0x090F)),
+        ]
+    );
     card.into_inner().assert_drained();
 }

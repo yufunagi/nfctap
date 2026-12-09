@@ -618,6 +618,19 @@ pub enum RequestData {
     Raw([u8; 2]),
 }
 
+/// `Search Service Code`（`0x0A` / `0x0B`）の 1 エントリ応答。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SearchServiceEntry {
+    /// エリア定義（エリアコード＋終端サービスコード）
+    Area {
+        area_code: u16,
+        end_service_code: u16,
+    },
+    /// サービスコード
+    Service(ServiceCode),
+}
+
 /// `REQ` レスポンス（8.6）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PollResponse {
