@@ -176,12 +176,11 @@ Linux 環境では、`vsmartcard-vpcd`（Virtual Smart Card Reader）を導入�
 
 Apache-2.0（[LICENSE-APACHE](./LICENSE-APACHE)）または MIT（[LICENSE-MIT](./LICENSE-MIT)）のデュアルライセンスです。
 
-## 商標・免責事項
+## 商標について
+
+`proxcard` は独立したオープンソースソフトウェアプロジェクトであり、ASSA ABLOY AB、HID Global Corporation、ソニーグループ株式会社、NXP B.V.、日本産業標準調査会（JISC）をはじめとするカード・リーダー製造各社および標準化団体とは一切関係がなく、公式に承認・後援されたものではありません。「PROXCARD」は ASSA ABLOY AB の登録商標です。その他記載されている製品名および商標は、各権利者に帰属します。
 
 - **FeliCa** および **PaSoRi** は、ソニーグループ株式会社またはその関連会社の登録商標または商標です。
 - **MIFARE** および **NTAG** は、NXP B.V. の登録商標です。
 - **Suica** は東日本旅客鉄道株式会社、**PASMO** は株式会社パスモ、**ICOCA** は西日本旅客鉄道株式会社の登録商標です。
 - **Windows** は Microsoft Corporation、**macOS** は Apple Inc.、**Linux** は Linus Torvalds 氏の登録商標または商標です。
-- その他記載されている製品名・会社名等は各社の商標または登録商標です。
-
-本ライブラリ（`proxcard`）は独立した非公式のオープンソースプロジェクトであり、ソニーグループ株式会社、NXP B.V.、日本産業標準調査会（JISC）、その他記載の各社・標準化団体とは一切関係なく、公式の製品・承認を受けたものではありません。

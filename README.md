@@ -179,11 +179,10 @@ On Linux, you can also run end-to-end PC/SC tests without a physical reader by i
 
 Dual-licensed under Apache-2.0 ([LICENSE-APACHE](./LICENSE-APACHE)) or MIT ([LICENSE-MIT](./LICENSE-MIT)), at your option.
 
-## Trademarks & Disclaimer
+## Trademarks
+
+`proxcard` is an independent open-source software project and is not affiliated with, endorsed by, or sponsored by ASSA ABLOY AB, HID Global Corporation, Sony Group Corporation, NXP B.V., the Japanese Industrial Standards Committee (JISC), or any other smart card or reader manufacturer. PROXCARD is a registered trademark of ASSA ABLOY AB. All other product names and trademarks are the property of their respective owners.
 
 - **FeliCa** and **PaSoRi** are registered trademarks or trademarks of Sony Group Corporation or its affiliates.
 - **MIFARE** and **NTAG** are registered trademarks of NXP B.V.
 - **Windows** is a registered trademark of Microsoft Corporation. **macOS** is a trademark of Apple Inc. **Linux** is a registered trademark of Linus Torvalds.
-- All other product names, company names, and logos mentioned are trademarks or registered trademarks of their respective owners.
-
-`proxcard` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Sony Group Corporation, NXP B.V., the Japanese Industrial Standards Committee (JISC), or any other vendor or standards organization.
