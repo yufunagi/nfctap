@@ -1,6 +1,6 @@
 [package]
 name = "proxcard-pcsc"
-description = "Cross-platform PC/SC transport, ATR dispatch, transparent session handling, and sync/async card watcher for proxcard"
+description = "PC/SC transport, reader watcher, and CCID transparent session handling for proxcard."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

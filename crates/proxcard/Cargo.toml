@@ -1,6 +1,6 @@
 [package]
 name = "proxcard"
-description = "High-level cross-platform NFC library for JIS X 6319-4:2026 (Type F), ISO/IEC 7816-4, and Type A memory cards"
+description = "Cross-platform Rust library for NFC and contactless smart cards (JIS X 6319-4 / FeliCa, ISO/IEC 7816-4, and Type A memory tags) over PC/SC."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

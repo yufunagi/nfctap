@@ -1,6 +1,6 @@
 [package]
 name = "proxcard-core"
-description = "Pure Rust #![no_std] protocol library for JIS X 6319-4:2026 (Type F), ISO/IEC 7816-4, and PC/SC Type A memory cards"
+description = "no_std protocol encoder/decoder and typed card abstractions for JIS X 6319-4 (FeliCa) and ISO/IEC 7816-4."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
