@@ -25,9 +25,12 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 ## Supported Readers
 
-- **Tested on hardware**: Sony FeliCa Port/PaSoRi 4.0 (**RC-S300**) on Windows and Linux (`pcscd` / `libccid`)
-- **Standard PC/SC Part 3 / CCID readers**: Any reader supporting PC/SC 2.01 Transparent Session (`FF C2`), such as ACS ACR1252U, Identiv uTrust 3700 F, and compatible CCID readers
-- **Legacy reader fallbacks**: Automatic fallback to ACS ACR122U / PN532 pseudo-APDU (`FF 00 00 00 ... D4 42`) and Sony PaSoRi passthrough APDU (`FF FE`) when `FF C2` is rejected
+- **Hardware-verified**: Sony FeliCa Port/PaSoRi 4.0 (**RC-S300**) on Windows and Linux (`pcscd` / `libccid`)
+- **E2E-verified via `vsmartcard-vpcd`**:
+  - Type F (FeliCa) over ACS ACR122U / PN532 pseudo-APDU (`FF 00 ... D4 42`) automatic fallback
+  - Standard PC/SC Part 3 storage card reads (Type A memory: NTAG / MIFARE Ultralight)
+  - ISO/IEC 7816-4 Type 4 NDEF Tag reads
+- **Other PC/SC readers**: Supports standard PC/SC 2.01 Transparent Session (`FF C2`) CCID readers (such as ACS ACR1252U and Identiv uTrust 3700 F) and automatic fallback to Sony PaSoRi passthrough APDU (`FF FE`) when `FF C2` is rejected.
 
 ## Workspace Crates
 
@@ -165,6 +168,8 @@ Hardware integration tests (requires a PC/SC reader with a Type F card placed on
 ```bash
 cargo test -- --ignored --nocapture --test-threads=1
 ```
+
+On Linux, you can also run end-to-end PC/SC tests without a physical reader by installing `vsmartcard-vpcd` (Virtual Smart Card Reader) and connecting a card emulator to `pcscd` over TCP.
 
 ## Roadmap
 
