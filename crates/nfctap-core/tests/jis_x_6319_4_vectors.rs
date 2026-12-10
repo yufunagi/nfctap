@@ -4,13 +4,13 @@
 
 use std::collections::VecDeque;
 
-use proxcard_core::atr::{CardKind, StorageCardType, parse_atr};
-use proxcard_core::error::{
+use nfctap_core::atr::{CardKind, StorageCardType, parse_atr};
+use nfctap_core::error::{
     CoreError, ErrorBlockLocation, Iso7816StatusError, StatusCodeKind, StatusFlagError,
 };
-use proxcard_core::iso7816::{ApduTransport, CommandApdu, Iso7816Card};
-use proxcard_core::type_a::{MifareKeyType, TypeAMemoryCard};
-use proxcard_core::type_f::{
+use nfctap_core::iso7816::{ApduTransport, CommandApdu, Iso7816Card};
+use nfctap_core::type_a::{MifareKeyType, TypeAMemoryCard};
+use nfctap_core::type_f::{
     AnnexBCipherAdapter, AnnexBCipherCore, AttrParams, BlockElement, CommandTiming, EdcMode,
     FileId, FrameSizeCode, PiccId, PiccMode, PurseBlock, RequestCode, RequestData,
     ResponseTimeDescriptor, SearchServiceEntry, ServiceCode, SystemCode,
@@ -708,7 +708,7 @@ fn iso7816_auto_handles_6c_and_61_chaining() {
     let pin_err = card.verify_pin(0x80, b"1234").unwrap_err();
     assert!(matches!(
         pin_err,
-        proxcard_core::iso7816::ApduError::Core(CoreError::Iso7816Status(
+        nfctap_core::iso7816::ApduError::Core(CoreError::Iso7816Status(
             Iso7816StatusError::VerificationFailed { retries_left: 2 }
         ))
     ));
@@ -716,7 +716,7 @@ fn iso7816_auto_handles_6c_and_61_chaining() {
 
 #[test]
 fn iso7816_pin_status_and_chaining_limit() {
-    use proxcard_core::iso7816::{ApduError, PinStatus};
+    use nfctap_core::iso7816::{ApduError, PinStatus};
 
     let mut mock = MockApduTransport {
         exchanges: VecDeque::new(),

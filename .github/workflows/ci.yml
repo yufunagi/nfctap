@@ -47,14 +47,14 @@ jobs:
       - name: Clippy (all targets, all features)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-      - name: Clippy (proxcard-core no_std / no-default-features)
-        run: cargo clippy -p proxcard-core --no-default-features -- -D warnings
+      - name: Clippy (nfctap-core no_std / no-default-features)
+        run: cargo clippy -p nfctap-core --no-default-features -- -D warnings
 
-      - name: Clippy (proxcard-pcsc no-default-features)
-        run: cargo clippy -p proxcard-pcsc --no-default-features -- -D warnings
+      - name: Clippy (nfctap-pcsc no-default-features)
+        run: cargo clippy -p nfctap-pcsc --no-default-features -- -D warnings
 
-      - name: Clippy (proxcard no-default-features)
-        run: cargo clippy -p proxcard --no-default-features -- -D warnings
+      - name: Clippy (nfctap no-default-features)
+        run: cargo clippy -p nfctap --no-default-features -- -D warnings
 
       - name: Build rustdoc without warnings
         env:
@@ -64,9 +64,9 @@ jobs:
       - name: Verify crate packaging lists (Linux)
         if: runner.os == 'Linux'
         run: |
-          cargo package -p proxcard-core --list --allow-dirty
-          cargo package -p proxcard-pcsc --list --allow-dirty
-          cargo package -p proxcard --list --allow-dirty
+          cargo package -p nfctap-core --list --allow-dirty
+          cargo package -p nfctap-pcsc --list --allow-dirty
+          cargo package -p nfctap --list --allow-dirty
 
   msrv:
     name: MSRV Check (Rust 1.85.0)
@@ -80,4 +80,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --all-features
-      - run: cargo check -p proxcard-core --no-default-features
+      - run: cargo check -p nfctap-core --no-default-features

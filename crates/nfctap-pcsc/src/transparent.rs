@@ -1,7 +1,7 @@
 //! PC/SC connection options and Type F transparent transport codecs
 //! (PC/SC 2.01 Transparent Session, ACS PN532, and Sony PaSoRi).
 
-use proxcard_core::iso7816::ResponseApduRef;
+use nfctap_core::iso7816::ResponseApduRef;
 
 use crate::error::PcscError;
 
@@ -173,11 +173,11 @@ pub fn parse_ccid_escape_ioctl(tlv: &[u8]) -> Option<u32> {
     None
 }
 
-/// Returns `true` when `PROXCARD_TRACE` is set to `"1"` or `"true"`.
+/// Returns `true` when `NFCTAP_TRACE` is set to `"1"` or `"true"`.
 pub(crate) fn trace_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        std::env::var("PROXCARD_TRACE")
+        std::env::var("NFCTAP_TRACE")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false)
     })
@@ -224,7 +224,7 @@ where
     }
     #[cfg(feature = "tracing")]
     if tracing::enabled!(tracing::Level::TRACE) {
-        tracing::trace!(target: "proxcard_pcsc::apdu", channel = tag, len = apdu.len(), tx = %format_hex(apdu), "TX");
+        tracing::trace!(target: "nfctap_pcsc::apdu", channel = tag, len = apdu.len(), tx = %format_hex(apdu), "TX");
     }
     match f() {
         Ok(rsp) => {
@@ -239,7 +239,7 @@ where
                 }
                 #[cfg(feature = "tracing")]
                 if tracing::enabled!(tracing::Level::TRACE) {
-                    tracing::trace!(target: "proxcard_pcsc::apdu", channel = tag, len = rsp.len(), elapsed_ms, rx = %format_hex(rsp), "RX");
+                    tracing::trace!(target: "nfctap_pcsc::apdu", channel = tag, len = rsp.len(), elapsed_ms, rx = %format_hex(rsp), "RX");
                 }
             }
             Ok(rsp)
@@ -251,7 +251,7 @@ where
                     eprintln!("[{tag} ERR] ({elapsed_ms:.2} ms) {e}");
                 }
                 #[cfg(feature = "tracing")]
-                tracing::debug!(target: "proxcard_pcsc::apdu", channel = tag, elapsed_ms, error = %e, "exchange error");
+                tracing::debug!(target: "nfctap_pcsc::apdu", channel = tag, elapsed_ms, error = %e, "exchange error");
             }
             Err(e)
         }

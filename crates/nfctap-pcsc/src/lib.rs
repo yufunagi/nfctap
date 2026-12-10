@@ -1,4 +1,4 @@
-//! # `proxcard-pcsc`
+//! # `nfctap-pcsc`
 //!
 //! Cross-platform PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`),
 //! CCID Transparent Session handling, and blocking/async multi-reader watchers.
@@ -21,9 +21,9 @@
 //! ## Example (Blocking [`Watcher`])
 //! ```no_run
 //! use std::time::Duration;
-//! use proxcard_pcsc::{Card, CardEvent, CardOptions, ShareMode, Watcher, WatcherOptions};
+//! use nfctap_pcsc::{Card, CardEvent, CardOptions, ShareMode, Watcher, WatcherOptions};
 //!
-//! fn main() -> Result<(), proxcard_pcsc::PcscError> {
+//! fn main() -> Result<(), nfctap_pcsc::PcscError> {
 //!     let options = WatcherOptions::new()
 //!         .with_card_options(CardOptions::new().with_share_mode(ShareMode::Exclusive))
 //!         .with_post_session_grace(Duration::from_millis(500));

@@ -5,13 +5,13 @@
 //!
 //! Run with:
 //! ```bash
-//! cargo run -p proxcard --example dump
+//! cargo run -p nfctap --example dump
 //! ```
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use proxcard::prelude::*;
+use nfctap::prelude::*;
 use tokio::sync::Notify;
 
 /// Safety cap on Type A memory pages to read (NTAG216 has 231 pages).
@@ -27,7 +27,7 @@ const AID_NDEF_TYPE4: &[u8] = &[0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01];
 const AID_PPSE: &[u8] = b"2PAY.SYS.DDF01";
 
 #[tokio::main]
-async fn main() -> Result<(), proxcard::Error> {
+async fn main() -> Result<(), nfctap::Error> {
     let shutdown_flag = Arc::new(AtomicBool::new(false));
     let shutdown_notify = Arc::new(Notify::new());
     {

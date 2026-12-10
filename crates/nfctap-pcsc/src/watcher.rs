@@ -208,7 +208,7 @@ impl Watcher {
     /// Returns [`PcscError`] if establishing the PC/SC context or spawning the watcher thread fails.
     pub fn with_options(options: WatcherOptions) -> Result<Self, PcscError> {
         let (tx, rx) = mpsc::channel();
-        let handle = WatcherHandle::spawn("proxcard-pcsc-watcher", options, true, move |ev| {
+        let handle = WatcherHandle::spawn("nfctap-pcsc-watcher", options, true, move |ev| {
             tx.send(ev).is_ok()
         })?;
         Ok(Self {
@@ -410,7 +410,7 @@ fn run_watch_loop<F>(
                     }
                     #[cfg(feature = "tracing")]
                     tracing::trace!(
-                        target: "proxcard_pcsc::watcher",
+                        target: "nfctap_pcsc::watcher",
                         reader = %name,
                         state = ?event_state,
                         atr_len = atr.len(),
@@ -440,7 +440,7 @@ fn run_watch_loop<F>(
                                 Ok(card) => {
                                     #[cfg(feature = "tracing")]
                                     tracing::debug!(
-                                        target: "proxcard_pcsc::watcher",
+                                        target: "nfctap_pcsc::watcher",
                                         reader = %name,
                                         atr_len = atr.len(),
                                         "card touched"
@@ -478,7 +478,7 @@ fn run_watch_loop<F>(
                         {
                             #[cfg(feature = "tracing")]
                             tracing::debug!(
-                                target: "proxcard_pcsc::watcher",
+                                target: "nfctap_pcsc::watcher",
                                 reader = %name,
                                 "card removed (immediate)"
                             );
@@ -501,7 +501,7 @@ fn run_watch_loop<F>(
                     .remove(&reader);
                 #[cfg(feature = "tracing")]
                 tracing::debug!(
-                    target: "proxcard_pcsc::watcher",
+                    target: "nfctap_pcsc::watcher",
                     reader = %reader,
                     "card removed (after post-session grace)"
                 );

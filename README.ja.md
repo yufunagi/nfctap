@@ -1,9 +1,9 @@
-# proxcard
+# nfctap
 
-[![CI](https://github.com/yufunagi/proxcard/actions/workflows/ci.yml/badge.svg)](https://github.com/yufunagi/proxcard/actions/workflows/ci.yml)
-[![Crates.io](https://img.shields.io/crates/v/proxcard.svg)](https://crates.io/crates/proxcard)
-[![docs.rs](https://docs.rs/proxcard/badge.svg)](https://docs.rs/proxcard)
-[![License](https://img.shields.io/crates/l/proxcard.svg)](./LICENSE-MIT)
+[![CI](https://github.com/yufunagi/nfctap/actions/workflows/ci.yml/badge.svg)](https://github.com/yufunagi/nfctap/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/nfctap.svg)](https://crates.io/crates/nfctap)
+[![docs.rs](https://docs.rs/nfctap/badge.svg)](https://docs.rs/nfctap)
+[![License](https://img.shields.io/crates/l/nfctap.svg)](./LICENSE-MIT)
 
 [English README](./README.md)
 
@@ -38,25 +38,25 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 | クレート | 内容 |
 |---|---|
-| `proxcard-core` | `#![no_std]`（`alloc` 任意、`#![forbid(unsafe_code)]`）プロトコルエンコーダ／デコーダ、ATR パーサ、タイムアウト計算、カード状態機械 |
-| `proxcard-pcsc` | PC/SC トランスポート（`winscard.dll` / `libpcsclite` / `PCSC.framework`）、CCID Transparent Session（`FF C2`）とリーダー方言フォールバック、`Watcher` / `AsyncWatcher` |
-| `proxcard` | `proxcard-core` と `proxcard-pcsc` をまとめたファサードクレート（`proxcard::prelude::*`） |
+| `nfctap-core` | `#![no_std]`（`alloc` 任意、`#![forbid(unsafe_code)]`）プロトコルエンコーダ／デコーダ、ATR パーサ、タイムアウト計算、カード状態機械 |
+| `nfctap-pcsc` | PC/SC トランスポート（`winscard.dll` / `libpcsclite` / `PCSC.framework`）、CCID Transparent Session（`FF C2`）とリーダー方言フォールバック、`Watcher` / `AsyncWatcher` |
+| `nfctap` | `nfctap-core` と `nfctap-pcsc` をまとめたファサードクレート（`nfctap::prelude::*`） |
 
 ## 使い方
 
 ```toml
 [dependencies]
-proxcard = "0.2"
+nfctap = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
 Type F（FeliCa）と Type A メモリタグ（NTAG / MIFARE）を同一の監視ループで扱う例：
 
 ```rust,no_run
-use proxcard::prelude::*;
+use nfctap::prelude::*;
 
 #[tokio::main]
-async fn main() -> Result<(), proxcard::Error> {
+async fn main() -> Result<(), nfctap::Error> {
     let options = WatcherOptions::new().with_card_options(
         CardOptions::new()
             .with_share_mode(ShareMode::Exclusive)
@@ -102,16 +102,16 @@ async fn main() -> Result<(), proxcard::Error> {
 カード検知・種別判別モニター：
 
 ```bash
-cargo run -p proxcard --example monitor
+cargo run -p nfctap --example monitor
 ```
 
 全カードタイプ対応の読み取り専用ダンプ（Type A メモリ全ページ、Type F 全システム・認証不要サービス、ISO/IEC 7816-4 UID/ATS・公開 AID・NDEF Type 4）：
 
 ```bash
-cargo run -p proxcard --example dump
+cargo run -p nfctap --example dump
 ```
 
-環境変数 `PROXCARD_TRACE=1` を指定すると、生の CCID / APDU 16 進フレームおよび `Watcher` の状態遷移を `stderr` へ出力します。構造化ログが必要な場合はオプショナルな `tracing` feature を有効にしてください。
+環境変数 `NFCTAP_TRACE=1` を指定すると、生の CCID / APDU 16 進フレームおよび `Watcher` の状態遷移を `stderr` へ出力します。構造化ログが必要な場合はオプショナルな `tracing` feature を有効にしてください。
 
 ## OS 別セットアップ
 
@@ -134,7 +134,7 @@ sudo systemctl enable --now pcscd.socket pcscd.service
 
 RC-S300 は `Start Transparent Session`（`FF C2 00 00 02 81 00`）受信後に自動ポーリングを停止してスロット離脱を通知するため、通常の `SCardTransmit` ハンドルでは約 19ms を超えるセッションで `pcscd` から `RemovedCard` が返ります。
 
-`proxcard` は `CM_IOCTL_GET_FEATURE_REQUEST` で `FEATURE_CCID_ESC_COMMAND`（`0x13`）を取得し `ShareMode::Direct` 経由で通信することでこれを回避しますが、`libccid` は既定で CCID Escape を無効化しています。`/etc/libccid_Info.plist` の `ifdDriverOptions` に `0x0001`（`DRIVER_OPTION_CCID_EXCHANGE_AUTHORIZED`）を設定してください：
+`nfctap` は `CM_IOCTL_GET_FEATURE_REQUEST` で `FEATURE_CCID_ESC_COMMAND`（`0x13`）を取得し `ShareMode::Direct` 経由で通信することでこれを回避しますが、`libccid` は既定で CCID Escape を無効化しています。`/etc/libccid_Info.plist` の `ifdDriverOptions` に `0x0001`（`DRIVER_OPTION_CCID_EXCHANGE_AUTHORIZED`）を設定してください：
 
 ```xml
 <key>ifdDriverOptions</key>
@@ -170,17 +170,8 @@ Linux 環境では、`vsmartcard-vpcd`（Virtual Smart Card Reader）を導入�
 
 ## ロードマップ
 
-- `proxcard-usb`: PC/SC 2.01 CCID Transparent Session 非対応のリーダー（Sony RC-S380 等）向けに、`nusb` を用いたドライバレス USB 直接通信クレートを将来追加予定です。
+- `nfctap-usb`: PC/SC 2.01 CCID Transparent Session 非対応のリーダー（Sony RC-S380 等）向けに、`nusb` を用いたドライバレス USB 直接通信クレートを将来追加予定です。
 
 ## ライセンス
 
 Apache-2.0（[LICENSE-APACHE](./LICENSE-APACHE)）または MIT（[LICENSE-MIT](./LICENSE-MIT)）のデュアルライセンスです。
-
-## 商標について
-
-`proxcard` は独立したオープンソースソフトウェアプロジェクトであり、ASSA ABLOY AB、HID Global Corporation、ソニーグループ株式会社、NXP B.V.、日本産業標準調査会（JISC）をはじめとするカード・リーダー製造各社および標準化団体とは一切関係がなく、公式に承認・後援されたものではありません。「PROXCARD」は ASSA ABLOY AB の登録商標です。その他記載されている製品名および商標は、各権利者に帰属します。
-
-- **FeliCa** および **PaSoRi** は、ソニーグループ株式会社またはその関連会社の登録商標または商標です。
-- **MIFARE** および **NTAG** は、NXP B.V. の登録商標です。
-- **Suica** は東日本旅客鉄道株式会社、**PASMO** は株式会社パスモ、**ICOCA** は西日本旅客鉄道株式会社の登録商標です。
-- **Windows** は Microsoft Corporation、**macOS** は Apple Inc.、**Linux** は Linus Torvalds 氏の登録商標または商標です。

@@ -1,24 +1,24 @@
 [package]
-name = "proxcard"
+name = "nfctap"
 description = "Cross-platform Rust library for NFC and contactless smart cards (JIS X 6319-4 / FeliCa, ISO/IEC 7816-4, and Type A memory tags) over PC/SC."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-documentation = "https://docs.rs/proxcard"
+documentation = "https://docs.rs/nfctap"
 readme = "../../README.md"
 keywords.workspace = true
 categories = ["hardware-support", "os"]
 
 [features]
 default = ["tokio"]
-tokio = ["proxcard-pcsc/tokio"]
-tracing = ["proxcard-pcsc/tracing"]
+tokio = ["nfctap-pcsc/tokio"]
+tracing = ["nfctap-pcsc/tracing"]
 
 [dependencies]
-proxcard-core = { workspace = true, features = ["std"] }
-proxcard-pcsc = { workspace = true, default-features = false }
+nfctap-core = { workspace = true, features = ["std"] }
+nfctap-pcsc = { workspace = true, default-features = false }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }

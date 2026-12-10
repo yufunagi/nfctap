@@ -1,6 +1,6 @@
-//! `proxcard-pcsc` の透過セッション TLV・方言フォールバック単体テスト（実機リーダー不要）。
+//! `nfctap-pcsc` の透過セッション TLV・方言フォールバック単体テスト（実機リーダー不要）。
 
-use proxcard_pcsc::transparent::{
+use nfctap_pcsc::transparent::{
     APDU_END_TRANSPARENT_SESSION, APDU_START_TRANSPARENT_SESSION, ActiveTypeFStrategy, CardOptions,
     FEATURE_CCID_ESC_COMMAND, ShareMode, TypeFTransportMode, build_acs_pn532_apdu,
     build_sony_pasori_apdu, build_transparent_exchange_apdu, infer_fallback_strategy,

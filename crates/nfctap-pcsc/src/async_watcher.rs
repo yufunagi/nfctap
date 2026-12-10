@@ -48,7 +48,7 @@ impl AsyncWatcher {
     pub fn with_options(options: WatcherOptions) -> Result<Self, PcscError> {
         let (tx, rx) = mpsc::channel(ASYNC_WATCHER_CHANNEL_CAPACITY);
         let handle =
-            WatcherHandle::spawn("proxcard-pcsc-async-watcher", options, false, move |ev| {
+            WatcherHandle::spawn("nfctap-pcsc-async-watcher", options, false, move |ev| {
                 tx.blocking_send(ev).is_ok()
             })?;
         Ok(Self { rx, handle })
