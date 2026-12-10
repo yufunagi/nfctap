@@ -7,6 +7,7 @@
 //! NFCTAP_TRACE=1 cargo test -p nfctap-pcsc --test live_hardware -- --ignored --nocapture
 //! ```
 
+#[cfg(feature = "tokio")]
 use std::time::Duration;
 
 use nfctap_core::type_f::{RequestCode, RequestData, SystemCode, TimeSlot};
