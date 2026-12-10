@@ -14,7 +14,27 @@ use nfctap_core::type_f::commands::{
     decode_wup_response,
 };
 use nfctap_core::type_f::frame::{crc16_jis6319, decode_len_frame, decode_len_frame_with_crc};
-use nfctap_core::type_f::{CommandTiming, PiccId, RequestCode, ResponseTimeDescriptor, SystemCode};
+use nfctap_core::type_f::{
+    BlockElement, CommandTiming, PiccId, RawTypeFCard, RawTypeFTransport, RequestCode,
+    ResponseTimeDescriptor, ServiceCode, SystemCode, TimeSlot,
+};
+
+struct FuzzTypeFTransport<'a>(&'a [u8]);
+
+impl RawTypeFTransport for FuzzTypeFTransport<'_> {
+    type Error = ();
+
+    fn transceive_raw(
+        &mut self,
+        _tx: &[u8],
+        rx: &mut [u8],
+        _timeout_us: u64,
+    ) -> Result<usize, Self::Error> {
+        let n = self.0.len().min(rx.len());
+        rx[..n].copy_from_slice(&self.0[..n]);
+        Ok(n)
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let _ = crc16_jis6319(data);
@@ -69,4 +89,20 @@ fuzz_target!(|data: &[u8]| {
         let _ = rtd.timeout_us(CommandTiming::RequestService { file_count: 32 });
         let _ = decode_hlt_response(data, Some(PiccId(rtd_bytes)));
     }
+
+    // Zero-allocation RawTypeFCard path
+    let mut tx_buf = [0u8; 64];
+    let mut rx_buf = [0u8; 64];
+    let mut raw_card = RawTypeFCard::new(FuzzTypeFTransport(data), &mut tx_buf, &mut rx_buf);
+    let _ = raw_card.polling(
+        SystemCode::WILDCARD,
+        RequestCode::SystemCode,
+        TimeSlot::Slots1,
+    );
+    let _ = raw_card.read_without_encryption(
+        &[ServiceCode(0x090F)],
+        &[BlockElement::new(0, 0)],
+        &mut blocks[..1],
+    );
+    let _ = raw_card.request_system_code(&mut sys_codes[..4]);
 });
