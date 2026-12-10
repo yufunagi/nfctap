@@ -37,9 +37,21 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 | Crate | Description |
 |---|---|
-| `nfctap-core` | `#![no_std]` (`alloc` optional, `#![forbid(unsafe_code)]`) protocol encoders/decoders, ATR parser, timeout math, and card state machines |
+| `nfctap-core` | `#![no_std]` (`alloc`/`std` optional, `#![forbid(unsafe_code)]`) protocol encoders/decoders, zero-allocation card APIs, ATR parser, NTAG NDEF helpers, and timeout math |
 | `nfctap-pcsc` | PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`), CCID Transparent Session (`FF C2`) with reader fallbacks, `Watcher` and `AsyncWatcher` |
-| `nfctap` | Facade crate re-exporting `nfctap-core` and `nfctap-pcsc` with `nfctap::prelude::*` |
+| `nfctap` | `#![no_std]` facade crate re-exporting `nfctap-core` and (optionally) `nfctap-pcsc` with `nfctap::prelude::*` |
+
+### Feature Flags (`nfctap`)
+
+| Feature | Default | Implies | Description |
+|---|---|---|---|
+| `alloc` | Via `std` | `nfctap-core/alloc` | Owned `nfctap-core` card handles (`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`) |
+| `std` | Enabled | `alloc`, `nfctap-core/std` | Standard library support for `nfctap-core` |
+| `pcsc` | Enabled | `std`, `dep:nfctap-pcsc` | OS PC/SC transport and blocking `Watcher` |
+| `tokio` | Enabled | `pcsc`, `nfctap-pcsc/tokio` | Async `AsyncWatcher` (`tokio` + `futures_core::Stream`) |
+| `tracing` | Disabled | `pcsc`, `nfctap-pcsc/tracing` | Structured `tracing` logs for APDU/CCID frames and watcher events |
+
+For pure `#![no_std]` zero-allocation embedded usage, set `default-features = false` on `nfctap` (or `nfctap-core`).
 
 ## Usage
 

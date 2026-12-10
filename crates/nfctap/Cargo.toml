@@ -12,13 +12,16 @@ keywords.workspace = true
 categories = ["hardware-support", "os"]
 
 [features]
-default = ["tokio"]
-tokio = ["nfctap-pcsc/tokio"]
-tracing = ["nfctap-pcsc/tracing"]
+default = ["std", "pcsc", "tokio"]
+alloc = ["nfctap-core/alloc"]
+std = ["alloc", "nfctap-core/std"]
+pcsc = ["std", "dep:nfctap-pcsc"]
+tokio = ["pcsc", "nfctap-pcsc?/tokio"]
+tracing = ["pcsc", "nfctap-pcsc?/tracing"]
 
 [dependencies]
-nfctap-core = { workspace = true, features = ["std"] }
-nfctap-pcsc = { workspace = true, default-features = false }
+nfctap-core = { workspace = true, default-features = false }
+nfctap-pcsc = { workspace = true, default-features = false, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
@@ -26,11 +29,11 @@ ctrlc.workspace = true
 
 [[example]]
 name = "monitor"
-required-features = ["tokio"]
+required-features = ["pcsc", "tokio"]
 
 [[example]]
 name = "dump"
-required-features = ["tokio"]
+required-features = ["pcsc", "tokio"]
 
 [package.metadata.docs.rs]
 all-features = true

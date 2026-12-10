@@ -17,7 +17,7 @@ tokio = ["dep:tokio", "dep:futures-core"]
 tracing = ["dep:tracing"]
 
 [dependencies]
-nfctap-core = { workspace = true, features = ["std"] }
+nfctap-core = { workspace = true, default-features = false, features = ["std"] }
 pcsc.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 getrandom.workspace = true

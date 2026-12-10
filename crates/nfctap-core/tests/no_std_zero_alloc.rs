@@ -3,6 +3,7 @@
 //! and Type 2 Tag NDEF TLV read/write.
 
 use nfctap_core::CoreError;
+use nfctap_core::error::{Iso7816StatusError, StatusFlagError};
 use nfctap_core::iso7816::{ApduError, CommandApdu, PinStatus, RawApduTransport, RawIso7816Card};
 use nfctap_core::type_a::{
     MifareKeyType, NtagCapabilityContainer, NtagVariant, RawTypeAMemoryCard, decode_ndef_tlv,
@@ -12,6 +13,17 @@ use nfctap_core::type_f::{
     BlockElement, FileId, PiccId, PiccMode, RawTypeFCard, RawTypeFTransport, RequestCode,
     ServiceCode, SystemCode, TimeSlot, TypeFError,
 };
+
+#[test]
+fn error_types_implement_core_error_without_std() {
+    fn assert_core_error<E: core::error::Error>() {}
+
+    assert_core_error::<CoreError>();
+    assert_core_error::<StatusFlagError>();
+    assert_core_error::<Iso7816StatusError>();
+    assert_core_error::<TypeFError<core::fmt::Error>>();
+    assert_core_error::<ApduError<core::fmt::Error>>();
+}
 
 // ============================================================================
 // Mock RawTypeFTransport (zero heap allocation)

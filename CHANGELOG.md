@@ -2,6 +2,15 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
+## [0.2.2] - 2026-12-10
+
+### Changed
+- Aligned workspace Cargo feature hierarchy with Rust `no_std` conventions:
+  - `nfctap-core`: `default = ["std"]`, `alloc = []`, `std = ["alloc", "thiserror/std"]`; verified all public error types implement `core::error::Error` even with `--no-default-features`.
+  - `nfctap-pcsc`: explicitly depends on `nfctap-core` with `default-features = false, features = ["std"]`.
+  - `nfctap`: made `#![no_std]` with optional `nfctap-pcsc` (`alloc` -> `std` -> `pcsc` -> `tokio` / `tracing`, preserving `default = ["std", "pcsc", "tokio"]` for full backwards compatibility).
+- Added staged feature-matrix checks (`--no-default-features`, `alloc`, `std`, `pcsc`) for `nfctap` and `nfctap-core` to GitHub Actions CI.
+
 ## [0.2.1] - 2026-12-10
 
 ### Fixed

@@ -15,11 +15,13 @@
 //! ## Feature Flags
 //! | Feature | Default | Description |
 //! |---|---|---|
-//! | `alloc` | Enabled | Enables owned card handles (`TypeFCard`, `SecureTypeFCard`, `Iso7816Card`, `TypeAMemoryCard`). |
-//! | `std` | Disabled | Implies `alloc` and enables `std::error::Error` (`thiserror/std`). |
+//! | `std` | Enabled | Implies `alloc` and enables `std` support (`thiserror/std`). |
+//! | `alloc` | Via `std` | Enables owned card handles (`TypeFCard`, `SecureTypeFCard`, `Iso7816Card`, `TypeAMemoryCard`). |
 //!
-//! With `default-features = false`, slice-based encoders, decoders, ATR parsing, and timeout
-//! calculations compile in `#![no_std]` environments without an allocator.
+//! With `default-features = false`, zero-allocation high-level card handles (`RawTypeFCard`,
+//! `RawIso7816Card`, `RawTypeAMemoryCard`), slice-based encoders/decoders, ATR parsing, NTAG
+//! NDEF helpers, and `core::error::Error` implementations compile in `#![no_std]` environments
+//! without an allocator.
 //!
 //! ## Example (`#![no_std]` frame encoding & ATR classification)
 //! ```rust

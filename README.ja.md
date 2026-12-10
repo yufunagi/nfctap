@@ -39,9 +39,21 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 | クレート | 内容 |
 |---|---|
-| `nfctap-core` | `#![no_std]`（`alloc` 任意、`#![forbid(unsafe_code)]`）プロトコルエンコーダ／デコーダ、ATR パーサ、タイムアウト計算、カード状態機械 |
+| `nfctap-core` | `#![no_std]`（`alloc`/`std` 任意、`#![forbid(unsafe_code)]`）プロトコルエンコーダ／デコーダ、ゼロアロケーションカード API、ATR パーサ、NTAG NDEF ヘルパー、タイムアウト計算 |
 | `nfctap-pcsc` | PC/SC トランスポート（`winscard.dll` / `libpcsclite` / `PCSC.framework`）、CCID Transparent Session（`FF C2`）とリーダー方言フォールバック、`Watcher` / `AsyncWatcher` |
-| `nfctap` | `nfctap-core` と `nfctap-pcsc` をまとめたファサードクレート（`nfctap::prelude::*`） |
+| `nfctap` | `#![no_std]` 対応ファサードクレート（`nfctap-core` およびオプショナルな `nfctap-pcsc` を `nfctap::prelude::*` で再エクスポート） |
+
+### Feature Flags（`nfctap`）
+
+| フィーチャ | デフォルト | 依存展開 | 内容 |
+|---|---|---|---|
+| `alloc` | `std` 経由 | `nfctap-core/alloc` | ヒープ所有型ハンドル（`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`） |
+| `std` | 有効 | `alloc`, `nfctap-core/std` | `nfctap-core` の標準ライブラリ対応 |
+| `pcsc` | 有効 | `std`, `dep:nfctap-pcsc` | OS PC/SC トランスポートおよび同期 `Watcher` |
+| `tokio` | 有効 | `pcsc`, `nfctap-pcsc/tokio` | 非同期 `AsyncWatcher`（`tokio` + `futures_core::Stream`） |
+| `tracing` | 無効 | `pcsc`, `nfctap-pcsc/tracing` | APDU/CCID フレームおよび `Watcher` の構造化 `tracing` ログ |
+
+完全 `#![no_std]` ゼロアロケーション環境では `nfctap`（または `nfctap-core`）を `default-features = false` で導入してください。
 
 ## 使い方
 
