@@ -81,3 +81,32 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --all-features
       - run: cargo check -p nfctap-core --no-default-features
+
+  vpcd-e2e:
+    name: Virtual Smart Card E2E (vsmartcard-vpcd)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pcscd and vsmartcard-vpcd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpcsclite-dev pcscd vsmartcard-vpcd
+
+      - name: Configure vpcd reader and start pcscd
+        run: |
+          VPCD_LIB=$(find /usr/lib -name 'libifdvpcd.so' | head -n 1)
+          test -n "$VPCD_LIB"
+          sudo mkdir -p /etc/reader.conf.d
+          printf 'FRIENDLYNAME      "Virtual PCD"\nDEVICENAME        /dev/null:0x8C7B\nLIBPATH           %s\nCHANNELID         0x8C7B\n' "$VPCD_LIB" | sudo tee /etc/reader.conf.d/vpcd
+          sudo systemctl stop pcscd.socket pcscd.service || true
+          sudo pkill -x pcscd || true
+          sudo pcscd --disable-polkit
+          sleep 1
+          pgrep -a pcscd
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run vpcd E2E tests
+        run: cargo test -p nfctap-pcsc --test vpcd_e2e -- --ignored --test-threads=1 --nocapture
