@@ -21,7 +21,8 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 - ISO/IEC 7816-4（Type A / Type B）
   - `SELECT`（AID / EF）、`READ BINARY`、`GET DATA`、`VERIFY`、生 APDU 送受信
   - `6C XX` 自動再送および `61 XX` `GET RESPONSE` 自動連結
-- PC/SC Part 3 Type A メモリタグ（NTAG213 / 215 / 216, MIFARE Ultralight / Classic）: `FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`
+- PC/SC Part 3 Type A メモリタグ（NTAG213 / 215 / 216, MIFARE Ultralight / Classic）: `FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`、Capability Container による NTAG213/215/216 容量自動判別（`read_cc`）、および Type 2 Tag NDEF TLV 読み書き（`read_ndef` / `write_ndef`）
+- 完全 `#![no_std]`（非 `alloc`）ゼロアロケーション高レベル API（`nfctap-core`）: 呼び出し側スタックバッファ上で動作する `RawTypeFCard` / `RawIso7816Card` / `RawTypeAMemoryCard`（`RawTypeFTransport` / `RawApduTransport`）
 - PC/SC Part 3 ATR による自動判別（`Card::TypeF`, `Card::Iso7816`, `Card::TypeAMemory`）
 - 同期（`Watcher`）および `tokio` 非同期（`AsyncWatcher` / `futures_core::Stream`）の複数リーダー監視
 
@@ -46,7 +47,7 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 ```toml
 [dependencies]
-nfctap = "0.1"
+nfctap = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
@@ -95,6 +96,26 @@ async fn main() -> Result<(), nfctap::Error> {
     }
     Ok(())
 }
+```
+
+### 完全 `#![no_std]`（非 `alloc`）ゼロアロケーション API & NTAG NDEF 読み書き
+
+組込みマイコン（`embassy` / `RTIC` 等）では `nfctap-core` を `default-features = false` で導入し、スタックバッファ上の `RawTypeFCard` / `RawIso7816Card` / `RawTypeAMemoryCard` を利用できます：
+
+```rust,ignore
+use nfctap_core::type_a::RawTypeAMemoryCard;
+
+let mut tx_buf = [0u8; 64];
+let mut rx_buf = [0u8; 64];
+let mut tag = RawTypeAMemoryCard::new(my_raw_apdu_transport, &mut tx_buf, &mut rx_buf);
+
+let cc = tag.read_cc()?; // NTAG213 (144B) / NTAG215 (504B) / NTAG216 (888B) を自動判別
+let ndef_uri = b"\xD1\x01\x0A\x55\x04nfctap.rs";
+tag.write_ndef(ndef_uri)?; // CC の書き込み保護・容量を事前検証してページ単位書き込み
+
+let mut out = [0u8; 64];
+let len = tag.read_ndef_into(&mut out)?;
+assert_eq!(&out[..len], ndef_uri);
 ```
 
 ## サンプル

@@ -13,7 +13,8 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 - PC/SC Part 3 ATR classification (`Card::TypeAMemory`, `Card::Iso7816`, `Card::TypeF`)
 - Blocking (`Watcher`) and `tokio` async (`AsyncWatcher` / `futures_core::Stream`) multi-reader event monitoring
-- PC/SC Part 3 Type A memory tags (NTAG213 / 215 / 216, MIFARE Ultralight / Classic): `FF CA` (UID/ATS), `FF B0` (read), `FF D6` (write), `FF 82` (load key), `FF 86` (authenticate)
+- PC/SC Part 3 Type A memory tags (NTAG213 / 215 / 216, MIFARE Ultralight / Classic): `FF CA` (UID/ATS), `FF B0` (read), `FF D6` (write), `FF 82` (load key), `FF 86` (authenticate), automatic NTAG213/215/216 Capability Container capacity detection (`read_cc`), and Type 2 Tag NDEF TLV read/write (`read_ndef` / `write_ndef`)
+- Zero-allocation `#![no_std]` (no-`alloc`) high-level card APIs in `nfctap-core`: `RawTypeFCard`, `RawIso7816Card`, and `RawTypeAMemoryCard` over caller-provided scratch buffers (`RawTypeFTransport` / `RawApduTransport`)
 - ISO/IEC 7816-4 (Type A / Type B): `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange with automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining
 - JIS X 6319-4:2026 (Type F / FeliCa):
   - Polling and control: `REQ`, `WUP`, `HLT`, `ATTR`
@@ -44,7 +45,7 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 ```toml
 [dependencies]
-nfctap = "0.1"
+nfctap = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
@@ -98,6 +99,26 @@ fn read_type_f(mut fcard: PcscTypeFCard) -> Result<(), nfctap::Error> {
     }
     Ok(())
 }
+```
+
+### Zero-allocation `#![no_std]` (no-`alloc`) & NTAG NDEF read/write
+
+For embedded targets (`embassy`, `RTIC`, etc.), disable default features on `nfctap-core` and use `RawTypeFCard`, `RawIso7816Card`, or `RawTypeAMemoryCard` with stack-allocated buffers:
+
+```rust,ignore
+use nfctap_core::type_a::{NtagVariant, RawTypeAMemoryCard};
+
+let mut tx_buf = [0u8; 64];
+let mut rx_buf = [0u8; 64];
+let mut tag = RawTypeAMemoryCard::new(my_raw_apdu_transport, &mut tx_buf, &mut rx_buf);
+
+let cc = tag.read_cc()?; // Detects NtagVariant::Ntag213 / Ntag215 / Ntag216
+let ndef_uri = b"\xD1\x01\x0A\x55\x04nfctap.rs";
+tag.write_ndef(ndef_uri)?; // Verifies CC write permission and capacity
+
+let mut out = [0u8; 64];
+let len = tag.read_ndef_into(&mut out)?;
+assert_eq!(&out[..len], ndef_uri);
 ```
 
 ## Examples

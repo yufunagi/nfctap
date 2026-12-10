@@ -64,15 +64,20 @@ pub mod prelude {
     pub use nfctap_core::error::{
         CoreError, ErrorBlockLocation, Iso7816StatusError, StatusCodeKind, StatusFlagError,
     };
-    pub use nfctap_core::iso7816::{CommandApdu, Iso7816Card, PinStatus};
-    pub use nfctap_core::type_a::{MifareKeyType, TypeAMemoryCard};
+    pub use nfctap_core::iso7816::{
+        ApduError, CommandApdu, Iso7816Card, PinStatus, RawApduTransport, RawIso7816Card,
+    };
+    pub use nfctap_core::type_a::{
+        MifareKeyType, NtagCapabilityContainer, NtagVariant, RawTypeAMemoryCard, TypeAMemoryCard,
+    };
     pub use nfctap_core::type_f::{
         AccessControl, AccessMode, Aes128Auth, AnnexBCipherAdapter, AnnexBCipherCore, AttrBitRate,
         AttrParams, AttrResponse, Auth2Info, CipherProvider, DEFAULT_READ_CHUNK_SIZE, EdcMode,
         FileId, FrameSizeCode, LegacyAuth, PiccId, PiccMode, PollResponse, ProtocolCapability,
-        PurseBlock, RequestCode, RequestData, ResponseTimeDescriptor, SearchServiceEntry,
-        SecureTypeFCard, ServiceCode, SystemCode, TimeSlot, TneActivation, TneCapability,
-        TneOptions, TneResult, TypeFCard, WakeupResponse,
+        PurseBlock, RawTypeFCard, RawTypeFTransport, RequestCode, RequestData,
+        ResponseTimeDescriptor, SearchServiceEntry, SecureTypeFCard, ServiceCode, SystemCode,
+        TimeSlot, TneActivation, TneCapability, TneOptions, TneResult, TypeFCard, TypeFError,
+        WakeupResponse,
     };
     #[cfg(feature = "tokio")]
     pub use nfctap_pcsc::AsyncWatcher;

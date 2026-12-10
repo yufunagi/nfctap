@@ -2,6 +2,23 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
+## [0.2.0] - 2026-12-10
+
+### Added
+- **Zero-allocation `#![no_std]` (no-`alloc`) high-level card APIs (`nfctap-core`)**:
+  - `RawTypeFTransport`, `RawTypeFCard<'a, T>` (`polling`, `request_service`, `current_mode`, `read_without_encryption`, `write_without_encryption`, `request_system_code`), and `TypeFTransportAdapter<T>` bridge under `alloc`.
+  - `RawApduTransport`, `RawIso7816Card<'a, T>` (`transmit_into` with `6C XX` retry and `61 XX` `GET RESPONSE` chaining, `select_aid`, `select_aid_with_fci_into`, `select_ef`, `read_binary_into`, `verify_pin`, `pin_retries_left`), and `ApduTransportAdapter<T>` bridge under `alloc`.
+  - `RawTypeAMemoryCard<'a, T>` (`uid_into`, `ats_into`, `read_pages_into`, `write_page`, `load_key`, `authenticate`, `read_cc`, `read_ndef_into`, `write_ndef`).
+  - Made `TypeFError<E>` and `ApduError<E>` available without `alloc`; all undersized buffers return `CoreError::BufferTooSmall { needed, available }` without panicking.
+- **NTAG213 / NTAG215 / NTAG216 capacity detection & Type 2 Tag NDEF TLV helpers (`nfctap-core`)**:
+  - `NtagCapabilityContainer::parse` and `NtagVariant` detecting NTAG213 (144B, pages `4..=39`), NTAG215 (504B, pages `4..=129`), NTAG216 (888B, pages `4..=225`), and generic Type 2 Tags, along with `is_readable()` / `is_writable()`.
+  - `ndef_tlv_encoded_len`, `encode_ndef_tlv_into`, and `decode_ndef_tlv` supporting both 1-byte and 3-byte (`0xFF <hi> <lo>`) TLV lengths.
+  - `read_cc`, `write_ndef` (with write-protection and capacity checks), and `read_ndef` / `read_ndef_into` on both `TypeAMemoryCard` and `RawTypeAMemoryCard`.
+- **Automated Verification & Fuzzing**:
+  - Added `vsmartcard-vpcd` end-to-end PC/SC test suite (`crates/nfctap-pcsc/tests/vpcd_e2e.rs`) and integrated it into GitHub Actions CI (`vpcd-e2e` job on `ubuntu-latest`).
+  - Added standalone `cargo-fuzz` harness (`fuzz/`) targeting Type F decoders, ATR/Type A/NDEF/zero-alloc APIs, and PC/SC Transparent Session BER-TLV parsers.
+  - Added `--no-default-features` zero-allocation integration tests (`crates/nfctap-core/tests/no_std_zero_alloc.rs`).
+
 ## [0.1.0] - 2026-12-10
 
 - Initial release of `nfctap-core`, `nfctap-pcsc`, and `nfctap` supporting:

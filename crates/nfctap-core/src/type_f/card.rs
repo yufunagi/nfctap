@@ -6,8 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use thiserror::Error;
-
+pub use super::raw::TypeFError;
 use crate::error::CoreError;
 
 use super::commands::{
@@ -40,16 +39,6 @@ use super::types::{
 /// Most Type F cards guarantee at least 4 blocks per single `Read` command.
 /// Larger requests are automatically split into chunks of this size.
 pub const DEFAULT_READ_CHUNK_SIZE: usize = 4;
-
-/// Combined protocol and transport error type for Type F card operations.
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum TypeFError<E> {
-    #[error(transparent)]
-    Core(#[from] CoreError),
-    #[error("transport error: {0}")]
-    Transport(E),
-}
 
 /// Transparent frame transport trait for Type F (JIS X 6319-4) cards.
 ///
