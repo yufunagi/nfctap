@@ -1,48 +1,71 @@
 //! # `nfctap`
 //!
-//! Cross-platform Rust library for NFC and contactless smart cards over PC/SC, supporting
-//! **JIS X 6319-4:2026 (Type F / FeliCa)**, **ISO/IEC 7816-4 (Type A / Type B)**, and
-//! **PC/SC Part 3 Type A memory tags (NTAG / MIFARE)**.
+//! Cross-platform Rust library for NFC and contactless smart cards over PC/SC and `#![no_std]`
+//! embedded targets, supporting **JIS X 6319-4:2026 (Type F / FeliCa)**, **ISO/IEC 7816-4
+//! (Type A / Type B)**, and **PC/SC Part 3 Type A memory tags (NTAG / MIFARE)**.
 //!
 //! ## Workspace Crates
-//! - [`core`] (`nfctap-core`): `#![no_std]` (`alloc` optional) Pure Rust protocol layer
-//! - [`pcsc`] (`nfctap-pcsc`): Windows / Linux / macOS PC/SC transport and watchers
-//! - `nfctap` (this crate): Unified facade re-exporting both crates and [`prelude`]
+//! - [`core`] (`nfctap-core`): `#![no_std]` (`alloc`/`std` optional) Pure Rust protocol layer
+//! - `pcsc` (`nfctap-pcsc`, enabled by the `pcsc` feature): Windows / Linux / macOS PC/SC
+//!   transport and watchers
+//! - `nfctap` (this crate): `#![no_std]` unified facade re-exporting both crates and [`prelude`]
 //!
 //! ## Feature Flags
-//! | Feature | Default | Description |
-//! |---|---|---|
-//! | `tokio` | Enabled | Enables [`AsyncWatcher`] (`tokio` + `futures_core::Stream`). |
-//! | `tracing` | Disabled | Enables structured `tracing` logs for APDU/CCID frames and watcher events. |
+//! | Feature | Default | Implies | Description |
+//! |---|---|---|---|
+//! | `alloc` | Via `std` | `nfctap-core/alloc` | Owned `nfctap-core` card handles (`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`). |
+//! | `std` | Enabled | `alloc`, `nfctap-core/std` | Standard library support for `nfctap-core`. |
+//! | `pcsc` | Enabled | `std`, `dep:nfctap-pcsc` | OS PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`) and blocking `Watcher`. |
+//! | `tokio` | Enabled | `pcsc`, `nfctap-pcsc/tokio` | Async `AsyncWatcher` (`tokio` + `futures_core::Stream`). |
+//! | `tracing` | Disabled | `pcsc`, `nfctap-pcsc/tracing` | Structured `tracing` logs for APDU/CCID frames and watcher events. |
 //!
-//! ## Quick Start
-//! ```no_run
+//! Disable default features (`default-features = false`) for pure `#![no_std]` zero-allocation
+//! embedded usage with `RawTypeFCard`, `RawIso7816Card`, and `RawTypeAMemoryCard`.
+//!
+//! ## Quick Start (`#![no_std]` zero-allocation)
+//! ```rust
 //! use nfctap::prelude::*;
 //!
-//! fn main() -> Result<(), nfctap::Error> {
-//!     let options = WatcherOptions::new().with_card_options(
-//!         CardOptions::new().with_share_mode(ShareMode::Exclusive),
-//!     );
-//!     let watcher = Watcher::with_options(options)?;
-//!     for event in watcher {
-//!         if let CardEvent::Touched { reader, card, .. } = event? {
-//!             println!("Touched on {reader}");
-//!             if let Card::TypeF(mut fcard) = card {
-//!                 let mut session = fcard.begin_session()?;
-//!                 let poll = session.poll(
-//!                     SystemCode::WILDCARD,
-//!                     RequestCode::SystemCode,
-//!                     TimeSlot::Slots1,
-//!                 )?;
-//!                 println!("PICC ID: {}", poll.picc_id);
-//!             }
+//! let cc = NtagCapabilityContainer::parse([0xE1, 0x10, 0x12, 0x00]).unwrap();
+//! assert_eq!(cc.variant, NtagVariant::Ntag213);
+//! assert_eq!(cc.user_memory_bytes, 144);
+//! ```
+//!
+//! ## Quick Start (PC/SC Watcher, requires `pcsc` feature)
+//! ```no_run
+//! # #[cfg(feature = "pcsc")]
+//! # fn main() -> Result<(), nfctap::Error> {
+//! use nfctap::prelude::*;
+//!
+//! let options = WatcherOptions::new().with_card_options(
+//!     CardOptions::new().with_share_mode(ShareMode::Exclusive),
+//! );
+//! let watcher = Watcher::with_options(options)?;
+//! for event in watcher {
+//!     if let CardEvent::Touched { reader, card, .. } = event? {
+//!         println!("Touched on {reader}");
+//!         if let Card::TypeF(mut fcard) = card {
+//!             let mut session = fcard.begin_session()?;
+//!             let poll = session.poll(
+//!                 SystemCode::WILDCARD,
+//!                 RequestCode::SystemCode,
+//!                 TimeSlot::Slots1,
+//!             )?;
+//!             println!("PICC ID: {}", poll.picc_id);
 //!         }
 //!     }
-//!     Ok(())
 //! }
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "pcsc"))]
+//! # fn main() {}
 //! ```
 
+#![no_std]
+#![forbid(unsafe_code)]
+
 pub use nfctap_core as core;
+#[cfg(feature = "pcsc")]
 pub use nfctap_pcsc as pcsc;
 
 pub use nfctap_core::{
@@ -51,6 +74,7 @@ pub use nfctap_core::{
 };
 #[cfg(feature = "tokio")]
 pub use nfctap_pcsc::AsyncWatcher;
+#[cfg(feature = "pcsc")]
 pub use nfctap_pcsc::{
     ActiveTypeFStrategy, Card, CardEvent, CardOptions, DEFAULT_POST_SESSION_GRACE,
     DEFAULT_SERVICE_RECOVERY_INTERVAL, PcscError as Error, PcscIso7816Card, PcscTypeAMemoryCard,
@@ -65,22 +89,30 @@ pub mod prelude {
         CoreError, ErrorBlockLocation, Iso7816StatusError, StatusCodeKind, StatusFlagError,
     };
     pub use nfctap_core::iso7816::{
-        ApduError, CommandApdu, Iso7816Card, PinStatus, RawApduTransport, RawIso7816Card,
+        ApduError, CommandApdu, PinStatus, RawApduTransport, RawIso7816Card,
     };
+    #[cfg(feature = "alloc")]
+    pub use nfctap_core::iso7816::{ApduTransportAdapter, Iso7816Card};
+    #[cfg(feature = "alloc")]
+    pub use nfctap_core::type_a::TypeAMemoryCard;
     pub use nfctap_core::type_a::{
-        MifareKeyType, NtagCapabilityContainer, NtagVariant, RawTypeAMemoryCard, TypeAMemoryCard,
+        MifareKeyType, NtagCapabilityContainer, NtagVariant, RawTypeAMemoryCard,
     };
     pub use nfctap_core::type_f::{
         AccessControl, AccessMode, Aes128Auth, AnnexBCipherAdapter, AnnexBCipherCore, AttrBitRate,
-        AttrParams, AttrResponse, Auth2Info, CipherProvider, DEFAULT_READ_CHUNK_SIZE, EdcMode,
-        FileId, FrameSizeCode, LegacyAuth, PiccId, PiccMode, PollResponse, ProtocolCapability,
-        PurseBlock, RawTypeFCard, RawTypeFTransport, RequestCode, RequestData,
-        ResponseTimeDescriptor, SearchServiceEntry, SecureTypeFCard, ServiceCode, SystemCode,
-        TimeSlot, TneActivation, TneCapability, TneOptions, TneResult, TypeFCard, TypeFError,
-        WakeupResponse,
+        AttrParams, Auth2Info, CipherProvider, EdcMode, FileId, FrameSizeCode, LegacyAuth, PiccId,
+        PiccMode, PollResponse, ProtocolCapability, PurseBlock, RawTypeFCard, RawTypeFTransport,
+        RequestCode, RequestData, ResponseTimeDescriptor, SearchServiceEntry, ServiceCode,
+        SystemCode, TimeSlot, TneActivation, TneCapability, TneResult, TypeFError, WakeupResponse,
+    };
+    #[cfg(feature = "alloc")]
+    pub use nfctap_core::type_f::{
+        AttrResponse, DEFAULT_READ_CHUNK_SIZE, SecureTypeFCard, TneOptions, TypeFCard,
+        TypeFTransportAdapter,
     };
     #[cfg(feature = "tokio")]
     pub use nfctap_pcsc::AsyncWatcher;
+    #[cfg(feature = "pcsc")]
     pub use nfctap_pcsc::{
         ActiveTypeFStrategy, Card, CardEvent, CardOptions, PcscError, PcscIso7816Card,
         PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession, TypeFTransportMode, Watcher,

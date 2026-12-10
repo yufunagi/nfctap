@@ -47,6 +47,17 @@ jobs:
       - name: Check workspace targets (default features)
         run: cargo check --workspace --all-targets
 
+      - name: Check nfctap-core & nfctap feature hierarchy
+        run: |
+          cargo check -p nfctap-core --no-default-features
+          cargo check -p nfctap-core --no-default-features --features alloc
+          cargo check -p nfctap-core --no-default-features --features std
+          cargo check -p nfctap --no-default-features
+          cargo check -p nfctap --no-default-features --features alloc
+          cargo check -p nfctap --no-default-features --features std
+          cargo check -p nfctap --no-default-features --features pcsc
+          cargo test -p nfctap --no-default-features
+
       - name: Run workspace tests (all features)
         run: cargo test --workspace --all-features
 

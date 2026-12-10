@@ -12,7 +12,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-default = ["alloc"]
+default = ["std"]
 alloc = []
 std = ["alloc", "thiserror/std"]
 

@@ -8,7 +8,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -17,8 +17,8 @@ keywords = ["nfc", "felica", "jis-x-6319-4", "iso7816", "pcsc"]
 categories = ["hardware-support", "no-std", "encoding"]
 
 [workspace.dependencies]
-nfctap-core = { path = "crates/nfctap-core", version = "0.2.1" }
-nfctap-pcsc = { path = "crates/nfctap-pcsc", version = "0.2.1", default-features = false }
+nfctap-core = { path = "crates/nfctap-core", version = "0.2.2", default-features = false }
+nfctap-pcsc = { path = "crates/nfctap-pcsc", version = "0.2.2", default-features = false }
 thiserror = { version = "2", default-features = false }
 pcsc = "2"
 getrandom = "0.3"
