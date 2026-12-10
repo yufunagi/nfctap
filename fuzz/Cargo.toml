@@ -1,0 +1,37 @@
+[package]
+name = "nfctap-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nfctap-core = { path = "../crates/nfctap-core", features = ["std"] }
+nfctap-pcsc = { path = "../crates/nfctap-pcsc", default-features = false }
+
+[[bin]]
+name = "fuzz_type_f_decoders"
+path = "fuzz_targets/fuzz_type_f_decoders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_atr_and_type_a"
+path = "fuzz_targets/fuzz_atr_and_type_a.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_transparent_tlv"
+path = "fuzz_targets/fuzz_transparent_tlv.rs"
+test = false
+doc = false
+bench = false
