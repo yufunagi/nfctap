@@ -41,8 +41,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Check workspace targets (no-default-features)
+        run: cargo check --workspace --all-targets --no-default-features
+
+      - name: Check workspace targets (default features)
+        run: cargo check --workspace --all-targets
+
       - name: Run workspace tests (all features)
         run: cargo test --workspace --all-features
+
+      - name: Clippy (all targets, no-default-features)
+        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
       - name: Clippy (all targets, all features)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings

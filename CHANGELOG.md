@@ -2,6 +2,13 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
+## [0.2.1] - 2026-12-10
+
+### Fixed
+- Added `required-features = ["tokio"]` to `monitor` and `dump` examples in `nfctap/Cargo.toml` so `cargo check --workspace --all-targets --no-default-features` compiles cleanly.
+- Gated `use std::time::Duration;` in `crates/nfctap-pcsc/tests/live_hardware.rs` behind `#[cfg(feature = "tokio")]` to eliminate `unused_imports` warnings under `--no-default-features`.
+- Added `--no-default-features` and default-feature workspace `--all-targets` check/clippy steps to GitHub Actions CI.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

@@ -24,5 +24,13 @@ nfctap-pcsc = { workspace = true, default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
 ctrlc.workspace = true
 
+[[example]]
+name = "monitor"
+required-features = ["tokio"]
+
+[[example]]
+name = "dump"
+required-features = ["tokio"]
+
 [package.metadata.docs.rs]
 all-features = true
