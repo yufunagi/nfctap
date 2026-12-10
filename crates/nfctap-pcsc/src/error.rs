@@ -1,8 +1,8 @@
-//! Error types for `proxcard-pcsc`.
+//! Error types for `nfctap-pcsc`.
 
-use proxcard_core::CoreError;
-use proxcard_core::iso7816::ApduError;
-use proxcard_core::type_f::TypeFError;
+use nfctap_core::CoreError;
+use nfctap_core::iso7816::ApduError;
+use nfctap_core::type_f::TypeFError;
 use thiserror::Error;
 
 /// Unified error type for PC/SC transport and high-level card operations.
@@ -17,7 +17,7 @@ pub enum PcscError {
     #[error("OS smart card device error (code=0x{code:08X})")]
     DeviceError { code: u32 },
 
-    /// Protocol error from `proxcard-core`.
+    /// Protocol error from `nfctap-core`.
     #[error(transparent)]
     Core(#[from] CoreError),
 

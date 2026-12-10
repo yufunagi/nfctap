@@ -69,7 +69,7 @@ pub struct Auth2Info {
 
 /// External cryptographic provider trait for JIS X 6319-4:2026 mutual authentication (Annex A).
 ///
-/// `proxcard-core` handles framing, block-list encoding, and service index resolution;
+/// `nfctap-core` handles framing, block-list encoding, and service index resolution;
 /// the provider supplies challenge generation/verification and channel encryption/decryption.
 pub trait CipherProvider {
     /// Builds the `Authentication1` / `NewAuthentication1` parameter payload.

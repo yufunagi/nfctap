@@ -12,10 +12,10 @@ use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use proxcard_core::atr::{AtrInfo, CardKind, parse_atr};
-use proxcard_core::iso7816::{ApduTransport, Iso7816Card, ResponseApduRef};
-use proxcard_core::type_a::TypeAMemoryCard;
-use proxcard_core::type_f::{TneOptions, TneResult, TypeFCard, TypeFTransport};
+use nfctap_core::atr::{AtrInfo, CardKind, parse_atr};
+use nfctap_core::iso7816::{ApduTransport, Iso7816Card, ResponseApduRef};
+use nfctap_core::type_a::TypeAMemoryCard;
+use nfctap_core::type_f::{TneOptions, TneResult, TypeFCard, TypeFTransport};
 
 use crate::error::PcscError;
 use crate::transparent::{
@@ -359,7 +359,7 @@ impl TypeFTransport for PcscTypeFTransport<'_> {
 
 /// Active Type F transparent session handle.
 ///
-/// Derefs to [`TypeFCard<PcscTypeFTransport<'_>>`], exposing all `proxcard-core` Type F
+/// Derefs to [`TypeFCard<PcscTypeFTransport<'_>>`], exposing all `nfctap-core` Type F
 /// methods. Automatically sends `End Transparent Session` on `Drop`.
 pub struct TypeFSession<'a> {
     inner: TypeFCard<PcscTypeFTransport<'a>>,

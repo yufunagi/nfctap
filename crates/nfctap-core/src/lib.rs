@@ -1,4 +1,4 @@
-//! # `proxcard-core`
+//! # `nfctap-core`
 //!
 //! Pure Rust (`#![no_std]`, `#![forbid(unsafe_code)]`) contactless smart card protocol crate
 //! with no OS or PC/SC dependency.
@@ -23,9 +23,9 @@
 //!
 //! ## Example (`#![no_std]` frame encoding & ATR classification)
 //! ```rust
-//! use proxcard_core::atr::{CardKind, parse_atr};
-//! use proxcard_core::type_f::commands::encode_req;
-//! use proxcard_core::type_f::{RequestCode, SystemCode, TimeSlot};
+//! use nfctap_core::atr::{CardKind, parse_atr};
+//! use nfctap_core::type_f::commands::encode_req;
+//! use nfctap_core::type_f::{RequestCode, SystemCode, TimeSlot};
 //!
 //! // Classify a PC/SC Part 3 FeliCa ATR
 //! let atr = [

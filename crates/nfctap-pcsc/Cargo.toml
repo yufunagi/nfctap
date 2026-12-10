@@ -1,12 +1,12 @@
 [package]
-name = "proxcard-pcsc"
-description = "PC/SC transport, reader watcher, and CCID transparent session handling for proxcard."
+name = "nfctap-pcsc"
+description = "PC/SC transport, reader watcher, and CCID transparent session handling for nfctap."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-documentation = "https://docs.rs/proxcard-pcsc"
+documentation = "https://docs.rs/nfctap-pcsc"
 readme = "../../README.md"
 keywords.workspace = true
 categories = ["hardware-support", "os"]
@@ -17,7 +17,7 @@ tokio = ["dep:tokio", "dep:futures-core"]
 tracing = ["dep:tracing"]
 
 [dependencies]
-proxcard-core = { workspace = true, features = ["std"] }
+nfctap-core = { workspace = true, features = ["std"] }
 pcsc.workspace = true
 thiserror = { workspace = true, features = ["std"] }
 getrandom.workspace = true

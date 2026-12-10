@@ -227,7 +227,7 @@ impl Iso7816StatusError {
     }
 }
 
-/// Protocol-level error type for `proxcard-core`.
+/// Protocol-level error type for `nfctap-core`.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum CoreError {

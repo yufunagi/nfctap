@@ -1,9 +1,9 @@
-# proxcard
+# nfctap
 
-[![CI](https://github.com/yufunagi/proxcard/actions/workflows/ci.yml/badge.svg)](https://github.com/yufunagi/proxcard/actions/workflows/ci.yml)
-[![Crates.io](https://img.shields.io/crates/v/proxcard.svg)](https://crates.io/crates/proxcard)
-[![docs.rs](https://docs.rs/proxcard/badge.svg)](https://docs.rs/proxcard)
-[![License](https://img.shields.io/crates/l/proxcard.svg)](./LICENSE-MIT)
+[![CI](https://github.com/yufunagi/nfctap/actions/workflows/ci.yml/badge.svg)](https://github.com/yufunagi/nfctap/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/nfctap.svg)](https://crates.io/crates/nfctap)
+[![docs.rs](https://docs.rs/nfctap/badge.svg)](https://docs.rs/nfctap)
+[![License](https://img.shields.io/crates/l/nfctap.svg)](./LICENSE-MIT)
 
 [日本語版 README](./README.ja.md)
 
@@ -36,25 +36,25 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 | Crate | Description |
 |---|---|
-| `proxcard-core` | `#![no_std]` (`alloc` optional, `#![forbid(unsafe_code)]`) protocol encoders/decoders, ATR parser, timeout math, and card state machines |
-| `proxcard-pcsc` | PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`), CCID Transparent Session (`FF C2`) with reader fallbacks, `Watcher` and `AsyncWatcher` |
-| `proxcard` | Facade crate re-exporting `proxcard-core` and `proxcard-pcsc` with `proxcard::prelude::*` |
+| `nfctap-core` | `#![no_std]` (`alloc` optional, `#![forbid(unsafe_code)]`) protocol encoders/decoders, ATR parser, timeout math, and card state machines |
+| `nfctap-pcsc` | PC/SC transport (`winscard.dll` / `libpcsclite` / `PCSC.framework`), CCID Transparent Session (`FF C2`) with reader fallbacks, `Watcher` and `AsyncWatcher` |
+| `nfctap` | Facade crate re-exporting `nfctap-core` and `nfctap-pcsc` with `nfctap::prelude::*` |
 
 ## Usage
 
 ```toml
 [dependencies]
-proxcard = "0.2"
+nfctap = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
 ### Detecting cards and reading a Type A memory tag (NTAG / MIFARE Ultralight)
 
 ```rust,no_run
-use proxcard::prelude::*;
+use nfctap::prelude::*;
 
 #[tokio::main]
-async fn main() -> Result<(), proxcard::Error> {
+async fn main() -> Result<(), nfctap::Error> {
     let mut watcher = AsyncWatcher::start()?;
 
     while let Some(event) = watcher.next_event().await {
@@ -79,9 +79,9 @@ async fn main() -> Result<(), proxcard::Error> {
 ### Reading a Type F (FeliCa) card
 
 ```rust,no_run
-use proxcard::prelude::*;
+use nfctap::prelude::*;
 
-fn read_type_f(mut fcard: PcscTypeFCard) -> Result<(), proxcard::Error> {
+fn read_type_f(mut fcard: PcscTypeFCard) -> Result<(), nfctap::Error> {
     let mut session = fcard.begin_session()?;
     let poll = session.poll(
         SystemCode::WILDCARD,
@@ -105,16 +105,16 @@ fn read_type_f(mut fcard: PcscTypeFCard) -> Result<(), proxcard::Error> {
 Monitor reader and card events:
 
 ```bash
-cargo run -p proxcard --example monitor
+cargo run -p nfctap --example monitor
 ```
 
 Read-only dump of public/unencrypted memory across all card types (Type A memory pages, Type F all system codes & unauthenticated services, and ISO/IEC 7816-4 UID/ATS/public AIDs/NDEF Type 4):
 
 ```bash
-cargo run -p proxcard --example dump
+cargo run -p nfctap --example dump
 ```
 
-Set `PROXCARD_TRACE=1` to print raw CCID/APDU hex frames and watcher state transitions to `stderr`, or enable the optional `tracing` feature for structured logs.
+Set `NFCTAP_TRACE=1` to print raw CCID/APDU hex frames and watcher state transitions to `stderr`, or enable the optional `tracing` feature for structured logs.
 
 ## Platform Notes
 
@@ -137,7 +137,7 @@ sudo systemctl enable --now pcscd.socket pcscd.service
 
 After receiving `Start Transparent Session` (`FF C2 00 00 02 81 00`), the RC-S300 stops card-presence polling and signals slot removal to `pcscd`. On a regular `SCardTransmit` handle, sessions lasting longer than ~19 ms fail with `RemovedCard`.
 
-`proxcard` avoids this by querying `FEATURE_CCID_ESC_COMMAND` (`0x13`) via `CM_IOCTL_GET_FEATURE_REQUEST` and using `ShareMode::Direct`. Because `libccid` disables CCID escape commands by default, enable `DRIVER_OPTION_CCID_EXCHANGE_AUTHORIZED` (`0x0001`) in `/etc/libccid_Info.plist`:
+`nfctap` avoids this by querying `FEATURE_CCID_ESC_COMMAND` (`0x13`) via `CM_IOCTL_GET_FEATURE_REQUEST` and using `ShareMode::Direct`. Because `libccid` disables CCID escape commands by default, enable `DRIVER_OPTION_CCID_EXCHANGE_AUTHORIZED` (`0x0001`) in `/etc/libccid_Info.plist`:
 
 ```xml
 <key>ifdDriverOptions</key>
@@ -173,16 +173,8 @@ On Linux, you can also run end-to-end PC/SC tests without a physical reader by i
 
 ## Roadmap
 
-- `proxcard-usb`: Optional driverless direct-USB transport crate using `nusb` for readers such as Sony RC-S380 that do not expose PC/SC 2.01 CCID Transparent Session.
+- `nfctap-usb`: Optional driverless direct-USB transport crate using `nusb` for readers such as Sony RC-S380 that do not expose PC/SC 2.01 CCID Transparent Session.
 
 ## License
 
 Dual-licensed under Apache-2.0 ([LICENSE-APACHE](./LICENSE-APACHE)) or MIT ([LICENSE-MIT](./LICENSE-MIT)), at your option.
-
-## Trademarks
-
-`proxcard` is an independent open-source software project and is not affiliated with, endorsed by, or sponsored by ASSA ABLOY AB, HID Global Corporation, Sony Group Corporation, NXP B.V., the Japanese Industrial Standards Committee (JISC), or any other smart card or reader manufacturer. PROXCARD is a registered trademark of ASSA ABLOY AB. All other product names and trademarks are the property of their respective owners.
-
-- **FeliCa** and **PaSoRi** are registered trademarks or trademarks of Sony Group Corporation or its affiliates.
-- **MIFARE** and **NTAG** are registered trademarks of NXP B.V.
-- **Windows** is a registered trademark of Microsoft Corporation. **macOS** is a trademark of Apple Inc. **Linux** is a registered trademark of Linus Torvalds.

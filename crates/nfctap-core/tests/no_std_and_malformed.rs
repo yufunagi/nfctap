@@ -1,17 +1,17 @@
 //! `#![no_std]` (no-`alloc`) codec tests and malformed/truncated input hardening tests.
 //!
-//! Runs under both `cargo test -p proxcard-core --no-default-features` and `--all-features`.
+//! Runs under both `cargo test -p nfctap-core --no-default-features` and `--all-features`.
 
-use proxcard_core::atr::{CardKind, parse_atr};
-use proxcard_core::error::CoreError;
-use proxcard_core::iso7816::{CommandApdu, ResponseApduRef};
-use proxcard_core::type_f::commands::{
+use nfctap_core::atr::{CardKind, parse_atr};
+use nfctap_core::error::CoreError;
+use nfctap_core::iso7816::{CommandApdu, ResponseApduRef};
+use nfctap_core::type_f::commands::{
     decode_read_response, decode_req_response, decode_request_system_code_response,
     decode_tne_activation_response, decode_tne_capability_response,
     decode_tne_nonce_exchange_response, decode_tne_timing_exchange_response, decode_write_response,
     encode_req, encode_request_system_code, encode_secure_write_plaintext, encode_tne_capability,
 };
-use proxcard_core::type_f::{
+use nfctap_core::type_f::{
     AnnexBCipherAdapter, AnnexBCipherCore, BlockElement, CipherProvider, FileId, PiccId,
     RequestCode, SystemCode, TimeSlot, crc16_jis6319, decode_len_frame, decode_len_frame_with_crc,
     encode_len_frame, max_response_time_us,

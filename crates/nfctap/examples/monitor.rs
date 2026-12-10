@@ -2,13 +2,13 @@
 //!
 //! 実行方法:
 //! ```bash
-//! cargo run -p proxcard --example monitor
+//! cargo run -p nfctap --example monitor
 //! ```
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use proxcard::prelude::*;
+use nfctap::prelude::*;
 use tokio::sync::Notify;
 
 /// 交通系 IC カード（Suica / PASMO / ICOCA 等）の共通システムコード。
@@ -17,7 +17,7 @@ const TRANSIT_SYSTEM_CODE: SystemCode = SystemCode(0x0003);
 const TRANSIT_HISTORY_SERVICE: u16 = 0x090F;
 
 #[tokio::main]
-async fn main() -> Result<(), proxcard::Error> {
+async fn main() -> Result<(), nfctap::Error> {
     // Ctrl+C シグナルでグレースフルに終了し、Card / Watcher の Drop（End Transparent Session）を確実に実行する
     let shutdown_flag = Arc::new(AtomicBool::new(false));
     let shutdown_notify = Arc::new(Notify::new());

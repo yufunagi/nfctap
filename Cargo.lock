@@ -77,6 +77,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "nfctap"
+version = "0.1.0"
+dependencies = [
+ "ctrlc",
+ "nfctap-core",
+ "nfctap-pcsc",
+ "tokio",
+]
+
+[[package]]
+name = "nfctap-core"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "nfctap-pcsc"
+version = "0.1.0"
+dependencies = [
+ "futures-core",
+ "getrandom",
+ "nfctap-core",
+ "pcsc",
+ "pcsc-sys",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -147,37 +178,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "proxcard"
-version = "0.2.0"
-dependencies = [
- "ctrlc",
- "proxcard-core",
- "proxcard-pcsc",
- "tokio",
-]
-
-[[package]]
-name = "proxcard-core"
-version = "0.2.0"
-dependencies = [
- "thiserror",
-]
-
-[[package]]
-name = "proxcard-pcsc"
-version = "0.2.0"
-dependencies = [
- "futures-core",
- "getrandom",
- "pcsc",
- "pcsc-sys",
- "proxcard-core",
- "thiserror",
- "tokio",
- "tracing",
 ]
 
 [[package]]

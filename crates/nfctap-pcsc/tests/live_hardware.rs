@@ -4,15 +4,13 @@
 //! ```bash
 //! cargo test -- --ignored --nocapture
 //! # 詳細な CCID/APDU トレース付き:
-//! PROXCARD_TRACE=1 cargo test -p proxcard-pcsc --test live_hardware -- --ignored --nocapture
+//! NFCTAP_TRACE=1 cargo test -p nfctap-pcsc --test live_hardware -- --ignored --nocapture
 //! ```
 
 use std::time::Duration;
 
-use proxcard_core::type_f::{RequestCode, RequestData, SystemCode, TimeSlot};
-use proxcard_pcsc::{
-    Card, CardOptions, ShareMode, TypeFTransportMode, connect_reader, list_readers,
-};
+use nfctap_core::type_f::{RequestCode, RequestData, SystemCode, TimeSlot};
+use nfctap_pcsc::{Card, CardOptions, ShareMode, TypeFTransportMode, connect_reader, list_readers};
 
 const TRANSIT_SYSTEM_CODE: SystemCode = SystemCode(0x0003);
 const TRANSIT_HISTORY_SERVICE: u16 = 0x090F;
@@ -76,7 +74,7 @@ fn live_type_f_consecutive_reopen() {
 #[tokio::test]
 #[ignore = "requires a physical PC/SC reader with a Type F card placed on it"]
 async fn live_async_watcher_post_session_stability() {
-    use proxcard_pcsc::{AsyncWatcher, CardEvent, WatcherOptions};
+    use nfctap_pcsc::{AsyncWatcher, CardEvent, WatcherOptions};
 
     let options = WatcherOptions::new().with_card_options(
         CardOptions::new()
