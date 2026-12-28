@@ -758,6 +758,33 @@ impl<T: ApduTransport> Iso7816Card<T> {
         Ok(out)
     }
 
+    /// Reads the card UID / PUPI via the PC/SC Part 3 `GET DATA` pseudo-APDU (`FF CA 00 00 00`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if the reader or card rejects the command or transport fails.
+    pub fn uid(&mut self) -> Result<Vec<u8>, ApduError<T::Error>> {
+        let cmd = CommandApdu::new(0xFF, INS_GET_DATA, 0x00, 0x00).with_le(0);
+        self.transmit(&cmd)
+    }
+
+    /// Reads record `record_no` (1-based) from Short File Identifier `sfi` (`0..=31`) via
+    /// `READ RECORD` (`00 B2 <record_no> <(sfi << 3) | 0x04> 00`).
+    ///
+    /// # Errors
+    /// - `CoreError::InvalidParameter` if `sfi > 0x1F` or `record_no == 0`
+    /// - `ApduError` on status-word or transport failure
+    pub fn read_record(&mut self, sfi: u8, record_no: u8) -> Result<Vec<u8>, ApduError<T::Error>> {
+        if sfi > 0x1F {
+            return Err(CoreError::InvalidParameter("SFI must be in 0..=31").into());
+        }
+        if record_no == 0 {
+            return Err(CoreError::InvalidParameter("record_no must be >= 1").into());
+        }
+        let p2 = (sfi << 3) | 0x04;
+        let cmd = CommandApdu::new(CLA_ISO7816, 0xB2, record_no, p2).with_le(0);
+        self.transmit(&cmd)
+    }
+
     /// Executes `GET DATA` (`00 CA <p1> <p2> 00`).
     ///
     /// # Errors
@@ -944,6 +971,14 @@ mod tests {
                     Ok(vec![0x04, 0xAA, 0xBB, 0xCC, 0x91, 0x00])
                 };
             }
+            // PC/SC GET DATA (UID)
+            if apdu == [0xFF, 0xCA, 0x00, 0x00, 0x00] {
+                return Ok(vec![0x04, 0x11, 0x22, 0x33, 0x90, 0x00]);
+            }
+            // READ RECORD (SFI 0x07, record 1 -> P2 = (7 << 3) | 4 = 0x3C)
+            if apdu == [0x00, 0xB2, 0x01, 0x3C, 0x00] {
+                return Ok(vec![0xAA, 0xBB, 0xCC, 0x90, 0x00]);
+            }
             // SELECT AID
             if apdu.starts_with(&[0x00, 0xA4, 0x04]) {
                 return Ok(vec![0x90, 0x00]);
@@ -992,5 +1027,10 @@ mod tests {
 
         let ndef = iso.read_type4_ndef().unwrap();
         assert_eq!(ndef, payload);
+
+        assert_eq!(iso.uid().unwrap(), vec![0x04, 0x11, 0x22, 0x33]);
+        assert_eq!(iso.read_record(0x07, 1).unwrap(), vec![0xAA, 0xBB, 0xCC]);
+        assert!(iso.read_record(0x20, 1).is_err());
+        assert!(iso.read_record(0x07, 0).is_err());
     }
 }

@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use nfctap_core::atr::{AtrInfo, CardKind, parse_atr};
 use nfctap_core::iso7816::{ApduTransport, Iso7816Card, ResponseApduRef};
 use nfctap_core::type_a::TypeAMemoryCard;
-use nfctap_core::type_f::{TneOptions, TneResult, TypeFCard, TypeFTransport};
+use nfctap_core::type_f::{
+    ServiceCode, SystemCode, TneOptions, TneResult, TypeFCard, TypeFTransport,
+};
 use nfctap_core::type5::Type5Card;
 
 use crate::error::PcscError;
@@ -528,6 +530,87 @@ impl PcscTypeFCard {
             inner: TypeFCard::new(transport),
         })
     }
+
+    /// Opens a transparent session and polls `system_code` with `RequestCode::None` and
+    /// `TimeSlot::Slots1`.
+    ///
+    /// Equivalent to calling [`Self::begin_session`] followed by [`TypeFCard::poll_system`].
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment or polling fails.
+    pub fn session(
+        &mut self,
+        system_code: impl Into<SystemCode>,
+    ) -> Result<TypeFSession<'_>, PcscError> {
+        let mut session = self.begin_session()?;
+        session.poll_system(system_code)?;
+        Ok(session)
+    }
+
+    /// One-shot helper that opens a session, polls `system_code`, and reads a single 16-byte
+    /// plaintext block from `service_code`.
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment, polling, or reading fails.
+    pub fn read_block(
+        &mut self,
+        system_code: impl Into<SystemCode>,
+        service_code: impl Into<ServiceCode>,
+        block: u16,
+    ) -> Result<[u8; 16], PcscError> {
+        let mut session = self.session(system_code)?;
+        Ok(session.read_block(service_code, block)?)
+    }
+
+    /// One-shot helper that opens a session, polls `system_code`, and reads plaintext `blocks`
+    /// from `service_code` (auto-chunked when more than 4 blocks are requested).
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment, polling, or reading fails.
+    pub fn read_blocks(
+        &mut self,
+        system_code: impl Into<SystemCode>,
+        service_code: impl Into<ServiceCode>,
+        blocks: &[u16],
+    ) -> Result<Vec<[u8; 16]>, PcscError> {
+        let mut session = self.session(system_code)?;
+        Ok(session.read_blocks(service_code, blocks)?)
+    }
+
+    /// One-shot helper that opens a session, polls `system_code`, and reads plaintext blocks
+    /// across multiple services in a single JIS X 6319-4 `Read` command.
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment, polling, or reading fails.
+    pub fn read_services(
+        &mut self,
+        system_code: impl Into<SystemCode>,
+        services: &[(u16, &[u16])],
+    ) -> Result<Vec<[u8; 16]>, PcscError> {
+        let mut session = self.session(system_code)?;
+        Ok(session.read_services(services)?)
+    }
+
+    /// One-shot helper that polls the card with `SystemCode::WILDCARD` (`0xFFFF`) and returns
+    /// its 8-byte `IDm` (`PICC_ID`).
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment or polling fails.
+    pub fn uid(&mut self) -> Result<Vec<u8>, PcscError> {
+        let mut session = self.begin_session()?;
+        let poll = session.poll_system(SystemCode::WILDCARD)?;
+        Ok(poll.picc_id.0.to_vec())
+    }
+
+    /// One-shot helper that opens a session and reads an NFC Forum Type 3 Tag NDEF message
+    /// (System `0x12FC`, Service `0x000B`).
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if session establishment, polling, or NDEF reading fails.
+    pub fn read_type3_ndef(&mut self) -> Result<Vec<u8>, PcscError> {
+        let mut session = self.begin_session()?;
+        Ok(session.read_type3_ndef()?)
+    }
 }
 
 impl fmt::Debug for PcscTypeFCard {
@@ -621,6 +704,34 @@ impl Card {
                 let transport = PcscApduTransport::new(card, reader_name, atr);
                 Self::Iso7816(Iso7816Card::new(transport))
             }
+        }
+    }
+
+    /// Reads the card's primary identifier regardless of protocol:
+    /// - Type F (FeliCa): 8-byte `IDm` via wildcard polling (`0xFFFF`)
+    /// - ISO/IEC 7816-4 / Type A Memory / Type 5: card UID / PUPI via `FF CA 00 00 00`
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if communicating with the card fails.
+    pub fn uid(&mut self) -> Result<Vec<u8>, PcscError> {
+        match self {
+            Self::TypeF(f) => f.uid(),
+            Self::Iso7816(iso) => Ok(iso.uid()?),
+            Self::TypeAMemory(tag) => Ok(tag.uid()?),
+            Self::Type5(tag) => Ok(tag.uid()?),
+        }
+    }
+
+    /// Reads an NFC Forum NDEF message regardless of tag type (Type 1, 2, 3, 4, or 5).
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if the card is not NDEF-formatted or reading fails.
+    pub fn read_ndef(&mut self) -> Result<Vec<u8>, PcscError> {
+        match self {
+            Self::TypeF(f) => f.read_type3_ndef(),
+            Self::Iso7816(iso) => Ok(iso.read_type4_ndef()?),
+            Self::TypeAMemory(tag) => Ok(tag.read_ndef()?),
+            Self::Type5(tag) => Ok(tag.read_ndef()?),
         }
     }
 }

@@ -221,6 +221,50 @@ impl Watcher {
     pub fn next_event(&mut self) -> Option<Result<CardEvent, PcscError>> {
         self.rx.recv().ok()
     }
+
+    /// Converts this watcher into an iterator yielding only [`Card`] handles from
+    /// [`CardEvent::Touched`] events (skipping removal and reader hot-plug notifications).
+    pub fn cards(self) -> TouchedCards {
+        TouchedCards(self)
+    }
+
+    /// Starts a temporary watcher, blocks until a single card is touched, and returns it.
+    ///
+    /// Convenient for one-shot CLI tools and scripts that only need to read one card.
+    ///
+    /// # Errors
+    /// Returns [`PcscError`] if starting the watcher fails, the watcher stops before a card
+    /// is touched, or connecting to the touched card fails.
+    pub fn wait_for_card() -> Result<Card, PcscError> {
+        Self::start()?
+            .cards()
+            .next()
+            .unwrap_or(Err(PcscError::WatcherClosed))
+    }
+}
+
+/// Iterator adapter created by [`Watcher::cards`] that yields each touched [`Card`].
+pub struct TouchedCards(Watcher);
+
+impl TouchedCards {
+    /// Consumes this adapter and returns the underlying [`Watcher`].
+    pub fn into_inner(self) -> Watcher {
+        self.0
+    }
+}
+
+impl Iterator for TouchedCards {
+    type Item = Result<Card, PcscError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.0.next_event()? {
+                Ok(CardEvent::Touched { card, .. }) => return Some(Ok(card)),
+                Ok(_) => continue,
+                Err(e) => return Some(Err(e)),
+            }
+        }
+    }
 }
 
 impl Iterator for Watcher {

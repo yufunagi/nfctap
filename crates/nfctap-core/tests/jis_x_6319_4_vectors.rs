@@ -1036,3 +1036,74 @@ fn type5_iso15693_atr_classification() {
         Some(StorageCardType::Iso15693 { card_name: 0x0014 })
     );
 }
+
+#[test]
+fn type_f_poll_system_and_read_block_shortcuts() {
+    let picc_id = PiccId([0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]);
+    let pmm = [0x01, 0x20, 0x22, 0x04, 0x27, 0x67, 0x4E, 0xFF];
+    let block0 = [0xAA; 16];
+
+    let mut transport = MockTypeFTransport::new();
+    let mut poll_rsp = vec![0x01];
+    poll_rsp.extend_from_slice(&picc_id.0);
+    poll_rsp.extend_from_slice(&pmm);
+    transport.expect(
+        &with_len(&[0x00, 0x00, 0x03, 0x00, 0x00]),
+        &with_len(&poll_rsp),
+    );
+    let mut read_rsp = vec![0x07];
+    read_rsp.extend_from_slice(&picc_id.0);
+    read_rsp.extend_from_slice(&[0x00, 0x00, 0x01]);
+    read_rsp.extend_from_slice(&block0);
+    transport.expect(
+        &with_len(&[
+            0x06, 0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x0F, 0x09, 0x01, 0x80,
+            0x00,
+        ]),
+        &with_len(&read_rsp),
+    );
+
+    let mut card = TypeFCard::new(transport);
+    let poll = card.poll_system(0x0003).unwrap();
+    assert_eq!(poll.picc_id, picc_id);
+    let blk = card.read_block(0x090F, 0).unwrap();
+    assert_eq!(blk, block0);
+    card.into_inner().assert_drained();
+}
+
+#[test]
+fn type_f_read_services_shortcut() {
+    let picc_id = PiccId([0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]);
+    let pmm = [0x01, 0x20, 0x22, 0x04, 0x27, 0x67, 0x4E, 0xFF];
+    let block0 = [0x11; 16];
+    let block1 = [0x22; 16];
+
+    let mut transport = MockTypeFTransport::new();
+    let mut poll_rsp = vec![0x01];
+    poll_rsp.extend_from_slice(&picc_id.0);
+    poll_rsp.extend_from_slice(&pmm);
+    transport.expect(
+        &with_len(&[0x00, 0x83, 0x65, 0x00, 0x00]),
+        &with_len(&poll_rsp),
+    );
+    let mut read_rsp = vec![0x07];
+    read_rsp.extend_from_slice(&picc_id.0);
+    read_rsp.extend_from_slice(&[0x00, 0x00, 0x02]);
+    read_rsp.extend_from_slice(&block0);
+    read_rsp.extend_from_slice(&block1);
+    transport.expect(
+        &with_len(&[
+            0x06, 0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x02, 0xCB, 0x09, 0x0B, 0x0A,
+            0x02, 0x80, 0x00, 0x81, 0x03,
+        ]),
+        &with_len(&read_rsp),
+    );
+
+    let mut card = TypeFCard::new(transport);
+    card.poll_system(0x8365).unwrap();
+    let blocks = card
+        .read_services(&[(0x09CB, &[0]), (0x0A0B, &[3])])
+        .unwrap();
+    assert_eq!(blocks, vec![block0, block1]);
+    card.into_inner().assert_drained();
+}
