@@ -78,8 +78,8 @@ pub use nfctap_pcsc::AsyncWatcher;
 pub use nfctap_pcsc::{
     ActiveTypeFStrategy, Card, CardEvent, CardOptions, DEFAULT_POST_SESSION_GRACE,
     DEFAULT_SERVICE_RECOVERY_INTERVAL, PcscError as Error, PcscIso7816Card, PcscType5Card,
-    PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession, TypeFTransportMode, Watcher,
-    WatcherOptions, connect_reader, list_readers,
+    PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TouchedCards, TypeFSession, TypeFTransportMode,
+    Watcher, WatcherOptions, connect_reader, list_readers,
 };
 
 /// Commonly used types and functions for `nfctap` applications.
@@ -118,7 +118,7 @@ pub mod prelude {
     #[cfg(feature = "pcsc")]
     pub use nfctap_pcsc::{
         ActiveTypeFStrategy, Card, CardEvent, CardOptions, PcscError, PcscIso7816Card,
-        PcscType5Card, PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession,
+        PcscType5Card, PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TouchedCards, TypeFSession,
         TypeFTransportMode, Watcher, WatcherOptions, connect_reader, list_readers,
     };
 }

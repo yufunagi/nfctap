@@ -56,6 +56,6 @@ pub use card::{
 pub use error::PcscError;
 pub use transparent::{ActiveTypeFStrategy, CardOptions, ShareMode, TypeFTransportMode};
 pub use watcher::{
-    CardEvent, DEFAULT_POST_SESSION_GRACE, DEFAULT_SERVICE_RECOVERY_INTERVAL, Watcher,
-    WatcherOptions,
+    CardEvent, DEFAULT_POST_SESSION_GRACE, DEFAULT_SERVICE_RECOVERY_INTERVAL, TouchedCards,
+    Watcher, WatcherOptions,
 };

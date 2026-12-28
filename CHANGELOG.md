@@ -2,6 +2,15 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
+## [0.3.1] - 2026-12-28
+
+### Added
+- **Shorthand card and watcher helpers (`nfctap-core`, `nfctap-pcsc`, `nfctap`)**:
+  - `Watcher::cards()` (`TouchedCards` iterator yielding touched `Card` handles) and `Watcher::wait_for_card()` for one-shot reads.
+  - `Card::uid()` and `Card::read_ndef()` dispatching across Type F, ISO/IEC 7816-4, Type A memory (Type 1/2), and Type 5 tags.
+  - `TypeFCard::poll_system`, `TypeFCard::read_block`, and `TypeFCard::read_services`; `PcscTypeFCard::session`, `read_block`, `read_blocks`, `read_services`, `uid`, and `read_type3_ndef`.
+  - `Iso7816Card::uid()` (`FF CA 00 00 00`) and `Iso7816Card::read_record(sfi, record_no)` (`00 B2`).
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

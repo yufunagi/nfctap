@@ -518,6 +518,52 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.write_raw(&[svc], &[BlockElement::new(0, block)], &[payload])
     }
 
+    /// Convenience wrapper around [`Self::poll`] using `RequestCode::None` and `TimeSlot::Slots1`.
+    ///
+    /// Accepts any `impl Into<SystemCode>` (such as `0x0003u16` or `SystemCode::WILDCARD`).
+    pub fn poll_system(
+        &mut self,
+        system_code: impl Into<SystemCode>,
+    ) -> Result<PollResponse, TypeFError<T::Error>> {
+        self.poll(system_code.into(), RequestCode::None, TimeSlot::Slots1)
+    }
+
+    /// Reads a single 16-byte plaintext block from `service_code` at `block`.
+    ///
+    /// # Errors
+    /// Returns [`TypeFError`] on access-control, framing, status-flag, or transport error.
+    pub fn read_block(
+        &mut self,
+        service_code: impl Into<ServiceCode>,
+        block: u16,
+    ) -> Result<[u8; 16], TypeFError<T::Error>> {
+        let blocks = self.read_blocks(service_code, &[block])?;
+        blocks.into_iter().next().ok_or(
+            CoreError::InvalidFrameLength {
+                expected: 16,
+                actual: 0,
+            }
+            .into(),
+        )
+    }
+
+    /// Reads plaintext blocks across multiple services in a single JIS X 6319-4 `Read` command.
+    ///
+    /// Shorthand for chaining [`Self::read_batch`], `.service(...)`, and `.execute()`.
+    ///
+    /// # Errors
+    /// Returns [`TypeFError`] on access-control, framing, limit, status-flag, or transport error.
+    pub fn read_services(
+        &mut self,
+        services: &[(u16, &[u16])],
+    ) -> Result<Vec<[u8; 16]>, TypeFError<T::Error>> {
+        let mut batch = self.read_batch();
+        for &(service_code, blocks) in services {
+            batch = batch.service(service_code, blocks)?;
+        }
+        batch.execute()
+    }
+
     /// Reads an NFC Forum Type 3 Tag (FeliCa Lite-S) NDEF message from System `0x12FC`,
     /// Service `0x000B`.
     ///
