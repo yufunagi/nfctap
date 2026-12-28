@@ -820,4 +820,79 @@ impl<T: ApduTransport> TypeAMemoryCard<T> {
         }
         Ok(())
     }
+
+    /// Reads an NFC Forum Type 1 Tag (Topaz / Jewel) NDEF message via PC/SC Part 3 `READ BINARY`.
+    ///
+    /// Parses the 4-byte Type 1 Capability Container at byte offset 8 (block 2: `[0xE1, ver, tms, rwa]`)
+    /// and extracts the first NDEF Message TLV (`0x03`) starting at byte offset 12 (block 3).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if the CC magic byte is not `0xE1`, reading fails, or no NDEF TLV is found.
+    pub fn read_type1_ndef(&mut self) -> Result<Vec<u8>, ApduError<T::Error>> {
+        let cc = self.read_blocks(2, 4)?;
+        if cc.len() < 4 || cc[0] != NDEF_MAGIC_NUMBER {
+            return Err(CoreError::InvalidParameter(
+                "invalid Type 1 Capability Container magic byte (expected 0xE1)",
+            )
+            .into());
+        }
+        let max_bytes = (usize::from(cc[2]).saturating_add(1) * 8).min(512);
+        let mut user_mem = Vec::with_capacity(max_bytes);
+        let mut page = 3u16;
+        while user_mem.len() < max_bytes {
+            let part = self.read_blocks(page, TYPE2_PAGE_SIZE as u8)?;
+            if part.is_empty() {
+                break;
+            }
+            user_mem.extend_from_slice(&part);
+            if let Ok(ndef) = decode_ndef_tlv(&user_mem) {
+                return Ok(ndef.to_vec());
+            }
+            page = page
+                .checked_add(1)
+                .ok_or(CoreError::InvalidParameter("Type 1 block address overflow"))?;
+        }
+        Ok(decode_ndef_tlv(&user_mem)?.to_vec())
+    }
+}
+
+#[cfg(all(test, feature = "alloc"))]
+mod type1_tests {
+    use super::*;
+
+    struct MockTopazTag {
+        mem: Vec<u8>,
+    }
+
+    impl ApduTransport for MockTopazTag {
+        type Error = &'static str;
+
+        fn transmit_apdu(&mut self, apdu: &[u8]) -> Result<Vec<u8>, Self::Error> {
+            if apdu.len() >= 5 && apdu[0] == 0xFF && apdu[1] == 0xB0 {
+                let page = usize::from(u16::from_be_bytes([apdu[2], apdu[3]]));
+                let le = usize::from(apdu[4]);
+                let start = page * 4;
+                if start + le <= self.mem.len() {
+                    let mut rsp = self.mem[start..start + le].to_vec();
+                    rsp.extend_from_slice(&[0x90, 0x00]);
+                    return Ok(rsp);
+                }
+            }
+            Ok(vec![0x6B, 0x00])
+        }
+    }
+
+    #[test]
+    fn reads_type1_topaz_ndef_tlv() {
+        let mut mem = vec![0u8; 64];
+        // Block 2 (bytes 8..12): Type 1 CC (E1, v1.0, TMS=0x0E -> 120B, R/W=0x00)
+        mem[8..12].copy_from_slice(&[0xE1, 0x10, 0x0E, 0x00]);
+        let payload = b"\xD1\x01\x0B\x55\x04nfctap.dev";
+        let n = encode_ndef_tlv_into(payload, &mut mem[12..]).unwrap();
+        assert!(n > payload.len());
+
+        let mut card = TypeAMemoryCard::new(MockTopazTag { mem });
+        let decoded = card.read_type1_ndef().unwrap();
+        assert_eq!(decoded, payload);
+    }
 }

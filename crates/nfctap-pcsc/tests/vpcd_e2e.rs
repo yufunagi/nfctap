@@ -17,6 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use nfctap_core::type_f::{RequestCode, SystemCode, TimeSlot};
+use nfctap_core::type5::Type5BlockOrder;
 use nfctap_pcsc::{
     ActiveTypeFStrategy, Card, CardOptions, PcscError, ShareMode, TypeFTransportMode,
     connect_reader, list_readers,
@@ -39,6 +40,18 @@ const ATR_ISO7816: &[u8] = &[0x3B, 0x80, 0x80, 0x01, 0x01];
 const ATR_TYPE_A_MEMORY: &[u8] = &[
     0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x03, 0x00, 0x03, 0x00,
     0x00, 0x00, 0x00, 0x68,
+];
+
+/// Topaz / Jewel (NFC Forum Type 1) PC/SC Part 3 ATR (`SS=0x03`, `NN=0x003A`).
+const ATR_TOPAZ_TYPE1: &[u8] = &[
+    0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x03, 0x00, 0x3A, 0x00,
+    0x00, 0x00, 0x00, 0x51,
+];
+
+/// ISO/IEC 15693 / NXP ICODE SLIX (NFC Forum Type 5) ATR from Sony RC-S300 (`SS=0x0C`, `NN=0x003D`).
+const ATR_ISO15693_TYPE5: &[u8] = &[
+    0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x0C, 0x00, 0x3D, 0x00,
+    0x00, 0x00, 0x00, 0x59,
 ];
 
 fn vpcd_port() -> u16 {
@@ -532,4 +545,239 @@ fn vpcd_e2e_type_f_acr122u_d442_fallback_path() {
         .expect("ACR122U D4 42 read_blocks failed");
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0][0..2], [0xF0, 0x00]);
+}
+
+#[test]
+#[ignore = "requires pcscd with vsmartcard-vpcd"]
+fn vpcd_e2e_type5_iso15693_rc_s300_ndef_read_and_write() {
+    let reader = find_vpcd_reader();
+
+    // Simulated NXP ICODE SLIX (112 B user memory, 4 B/block, Sony RC-S300 P1=blk P2=00 dialect)
+    let mut mem = [0u8; 116];
+    mem[0..4].copy_from_slice(&[0xE1, 0x40, 0x0E, 0x00]);
+
+    let _emu = VpcdEmulator::start(reader.clone(), ATR_ISO15693_TYPE5.to_vec(), move |apdu| {
+        if apdu == [0xFF, 0xCA, 0x00, 0x00, 0x00] {
+            return vec![0xCA, 0x32, 0x1E, 0x06, 0xD0, 0x01, 0x04, 0xE0, 0x90, 0x00];
+        }
+        if apdu.len() >= 5 && apdu[0] == 0xFF && (apdu[1] == 0xB0 || apdu[1] == 0xD6) {
+            let p1 = apdu[2];
+            let p2 = apdu[3];
+            // Emulate Sony RC-S300: reject P1=00, P2!=00 with SW=6B00
+            if p1 == 0x00 && p2 != 0x00 {
+                return vec![0x6B, 0x00];
+            }
+            let block = usize::from(u16::from_le_bytes([p1, p2]));
+            let offset = block * 4;
+            if apdu[1] == 0xB0 {
+                let le = usize::from(apdu[4]);
+                if offset + le <= mem.len() {
+                    let mut rsp = mem[offset..offset + le].to_vec();
+                    rsp.extend_from_slice(&[0x90, 0x00]);
+                    return rsp;
+                }
+                return vec![0x6B, 0x00];
+            } else {
+                let lc = usize::from(apdu[4]);
+                if offset + lc <= mem.len() && apdu.len() >= 5 + lc {
+                    mem[offset..offset + lc].copy_from_slice(&apdu[5..5 + lc]);
+                    return vec![0x90, 0x00];
+                }
+                return vec![0x6B, 0x00];
+            }
+        }
+        vec![0x6D, 0x00]
+    });
+
+    let card = connect_with_wait(
+        &reader,
+        CardOptions::new().with_share_mode(ShareMode::Shared),
+    );
+    let Card::Type5(mut tag) = card else {
+        panic!("expected Card::Type5 for ISO 15693 ATR, got {card:?}");
+    };
+
+    let uid = tag.uid().expect("Type 5 Get UID failed");
+    assert_eq!(uid, vec![0xCA, 0x32, 0x1E, 0x06, 0xD0, 0x01, 0x04, 0xE0]);
+
+    let cc = tag.read_cc().expect("Type 5 read_cc failed");
+    assert_eq!(cc.user_memory_bytes, 112);
+    assert!(cc.is_writable());
+
+    let ndef_uri = b"\xD1\x01\x0D\x55\x04example.com";
+    tag.write_ndef(ndef_uri).expect("Type 5 write_ndef failed");
+    assert_eq!(
+        tag.active_block_order(),
+        Some(Type5BlockOrder::P1BlockP2Zero)
+    );
+
+    let read_back = tag.read_ndef().expect("Type 5 read_ndef failed");
+    assert_eq!(read_back, ndef_uri);
+}
+
+#[test]
+#[ignore = "requires pcscd with vsmartcard-vpcd"]
+fn vpcd_e2e_type4_ndef_and_desfire_91af_chaining() {
+    let reader = find_vpcd_reader();
+
+    let payload = b"\xD1\x01\x0B\x55\x04nfctap.dev";
+    let mut ndef_file = (payload.len() as u16).to_be_bytes().to_vec();
+    ndef_file.extend_from_slice(payload);
+    let cc = vec![
+        0x00, 0x0F, 0x20, 0x00, 0xFF, 0x00, 0xFF, 0x04, 0x06, 0xE1, 0x04, 0x01, 0x00, 0x00, 0x00,
+    ];
+    let mut selected_ef = 0u16;
+    let mut desfire_step = 0u8;
+
+    let _emu = VpcdEmulator::start(reader.clone(), ATR_ISO7816.to_vec(), move |apdu| {
+        // DESFire GetVersion (90 60) -> 91 AF -> 91 AF -> 91 00
+        if apdu.starts_with(&[0x90, 0x60]) {
+            desfire_step = 1;
+            return vec![0x04, 0x01, 0x01, 0x01, 0x00, 0x18, 0x05, 0x91, 0xAF];
+        }
+        if apdu.starts_with(&[0x90, 0xAF]) {
+            desfire_step += 1;
+            return if desfire_step == 2 {
+                vec![0x04, 0x01, 0x01, 0x01, 0x04, 0x18, 0x05, 0x91, 0xAF]
+            } else {
+                vec![0x04, 0xAA, 0xBB, 0xCC, 0x91, 0x00]
+            };
+        }
+        // SELECT AID (Type 4 NDEF)
+        if apdu.starts_with(&[0x00, 0xA4, 0x04]) {
+            return vec![0x90, 0x00];
+        }
+        // SELECT EF (P1=0x00 Type 4 v2.0)
+        if apdu.starts_with(&[0x00, 0xA4, 0x00, 0x0C]) && apdu.len() >= 7 {
+            selected_ef = u16::from_be_bytes([apdu[5], apdu[6]]);
+            return vec![0x90, 0x00];
+        }
+        // READ BINARY
+        if apdu.starts_with(&[0x00, 0xB0]) && apdu.len() >= 5 {
+            let off = usize::from(u16::from_be_bytes([apdu[2], apdu[3]]));
+            let le = usize::from(apdu[4]);
+            let src = if selected_ef == 0xE103 {
+                &cc
+            } else {
+                &ndef_file
+            };
+            let end = (off + le).min(src.len());
+            let mut rsp = src[off..end].to_vec();
+            rsp.extend_from_slice(&[0x90, 0x00]);
+            return rsp;
+        }
+        vec![0x6A, 0x82]
+    });
+
+    let card = connect_with_wait(
+        &reader,
+        CardOptions::new().with_share_mode(ShareMode::Shared),
+    );
+    let Card::Iso7816(mut iso) = card else {
+        panic!("expected Card::Iso7816, got {card:?}");
+    };
+
+    let ndef = iso.read_type4_ndef().expect("read_type4_ndef failed");
+    assert_eq!(ndef, payload);
+
+    let ver = iso
+        .transmit_desfire(0x60, &[])
+        .expect("transmit_desfire failed");
+    assert_eq!(ver.len(), 18);
+}
+
+#[test]
+#[ignore = "requires pcscd with vsmartcard-vpcd"]
+fn vpcd_e2e_type3_felica_lite_ndef_read() {
+    let reader = find_vpcd_reader();
+
+    let ndef_payload = b"\xD1\x01\x0B\x55\x04nfctap.dev";
+    let mut aib = [0u8; 16];
+    aib[0] = 0x10; // Ver 1.0
+    aib[1] = 0x04; // Nbr
+    aib[2] = 0x01; // Nbw
+    aib[3..5].copy_from_slice(&14u16.to_be_bytes());
+    aib[10] = 0x01; // RWFlag
+    aib[13] = ndef_payload.len() as u8;
+    let mut blk1 = [0u8; 16];
+    blk1[..ndef_payload.len()].copy_from_slice(ndef_payload);
+
+    let _emu = VpcdEmulator::start(reader.clone(), ATR_FELICA.to_vec(), move |apdu| {
+        if apdu == [0xFF, 0xC2, 0x00, 0x00, 0x02, 0x81, 0x00]
+            || apdu == [0xFF, 0xC2, 0x00, 0x00, 0x02, 0x82, 0x00]
+        {
+            return vec![0xC0, 0x03, 0x00, 0x90, 0x00, 0x90, 0x00];
+        }
+        if let Some(frame) = extract_transparent_tx_payload(apdu) {
+            const PICC_ID: [u8; 8] = [0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF];
+            const PMM: [u8; 8] = [0x01, 0x20, 0x22, 0x04, 0x27, 0x67, 0x4E, 0xFF];
+            if frame.len() >= 2 && frame[1] == 0x00 {
+                let mut rsp = vec![18, 0x01];
+                rsp.extend_from_slice(&PICC_ID);
+                rsp.extend_from_slice(&PMM);
+                return wrap_transparent_rx_payload(&rsp);
+            }
+            if frame.len() >= 14 && frame[1] == 0x06 {
+                let blk_no = frame[frame.len() - 1];
+                let mut rsp = vec![0, 0x07];
+                rsp.extend_from_slice(&PICC_ID);
+                rsp.extend_from_slice(&[0x00, 0x00, 0x01]);
+                rsp.extend_from_slice(if blk_no == 0 { &aib } else { &blk1 });
+                rsp[0] = rsp.len() as u8;
+                return wrap_transparent_rx_payload(&rsp);
+            }
+        }
+        vec![0x6A, 0x81]
+    });
+
+    let options = CardOptions::new()
+        .with_share_mode(ShareMode::Shared)
+        .with_type_f_transport(TypeFTransportMode::TransparentSession);
+    let card = connect_with_wait(&reader, options);
+    let Card::TypeF(mut fcard) = card else {
+        panic!("expected Card::TypeF, got {card:?}");
+    };
+    let mut session = fcard.begin_session().expect("begin_session failed");
+    let ndef = session.read_type3_ndef().expect("read_type3_ndef failed");
+    assert_eq!(ndef, ndef_payload);
+}
+
+#[test]
+#[ignore = "requires pcscd with vsmartcard-vpcd"]
+fn vpcd_e2e_type1_topaz_ndef_read() {
+    let reader = find_vpcd_reader();
+
+    let mut mem = [0u8; 64];
+    mem[8..12].copy_from_slice(&[0xE1, 0x10, 0x0E, 0x00]); // Type 1 CC
+    let ndef_tlv: &[u8] = &[
+        0x03, 0x0E, 0xD1, 0x01, 0x0A, 0x55, 0x04, b'n', b'f', b'c', b't', b'a', b'p', b'.', b'r',
+        b's', 0xFE,
+    ];
+    mem[12..12 + ndef_tlv.len()].copy_from_slice(ndef_tlv);
+
+    let _emu = VpcdEmulator::start(reader.clone(), ATR_TOPAZ_TYPE1.to_vec(), move |apdu| {
+        if apdu.len() == 5 && apdu[0] == 0xFF && apdu[1] == 0xB0 {
+            let page = u16::from_be_bytes([apdu[2], apdu[3]]) as usize;
+            let len = apdu[4] as usize;
+            let start = page * 4;
+            if start + len <= mem.len() {
+                let mut rsp = mem[start..start + len].to_vec();
+                rsp.extend_from_slice(&[0x90, 0x00]);
+                return rsp;
+            }
+            return vec![0x6A, 0x82];
+        }
+        vec![0x6D, 0x00]
+    });
+
+    let card = connect_with_wait(
+        &reader,
+        CardOptions::new().with_share_mode(ShareMode::Shared),
+    );
+    let Card::TypeAMemory(mut tag) = card else {
+        panic!("expected Card::TypeAMemory for Topaz ATR, got {card:?}");
+    };
+    let ndef = tag.read_type1_ndef().expect("read_type1_ndef failed");
+    assert_eq!(&ndef[0..5], &[0xD1, 0x01, 0x0A, 0x55, 0x04]);
+    assert_eq!(&ndef[5..], b"nfctap.rs");
 }

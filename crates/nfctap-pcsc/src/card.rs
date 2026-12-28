@@ -16,6 +16,7 @@ use nfctap_core::atr::{AtrInfo, CardKind, parse_atr};
 use nfctap_core::iso7816::{ApduTransport, Iso7816Card, ResponseApduRef};
 use nfctap_core::type_a::TypeAMemoryCard;
 use nfctap_core::type_f::{TneOptions, TneResult, TypeFCard, TypeFTransport};
+use nfctap_core::type5::Type5Card;
 
 use crate::error::PcscError;
 use crate::transparent::{
@@ -564,6 +565,9 @@ pub type PcscIso7816Card = Iso7816Card<PcscApduTransport>;
 /// Connected PC/SC Type A memory tag handle (NTAG / MIFARE).
 pub type PcscTypeAMemoryCard = TypeAMemoryCard<PcscApduTransport>;
 
+/// Connected PC/SC Type 5 (ISO/IEC 15693) tag handle (ICODE SLIX / ST25TV / Tag-it).
+pub type PcscType5Card = Type5Card<PcscApduTransport>;
+
 /// Card handle automatically classified from its PC/SC Part 3 ATR.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -574,6 +578,8 @@ pub enum Card {
     Iso7816(PcscIso7816Card),
     /// Type A memory tag (NTAG / MIFARE).
     TypeAMemory(PcscTypeAMemoryCard),
+    /// Type 5 / ISO/IEC 15693 vicinity tag (ICODE SLIX / ST25TV / Tag-it).
+    Type5(PcscType5Card),
 }
 
 impl Card {
@@ -606,6 +612,10 @@ impl Card {
             CardKind::TypeAMemory => {
                 let transport = PcscApduTransport::new(card, reader_name, atr);
                 Self::TypeAMemory(TypeAMemoryCard::new(transport))
+            }
+            CardKind::Type5 => {
+                let transport = PcscApduTransport::new(card, reader_name, atr);
+                Self::Type5(Type5Card::new(transport))
             }
             CardKind::Iso7816 | _ => {
                 let transport = PcscApduTransport::new(card, reader_name, atr);

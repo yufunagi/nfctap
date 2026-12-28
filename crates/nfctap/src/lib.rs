@@ -1,8 +1,8 @@
 //! # `nfctap`
 //!
 //! Cross-platform Rust library for NFC and contactless smart cards over PC/SC and `#![no_std]`
-//! embedded targets, supporting **JIS X 6319-4:2026 (Type F / FeliCa)**, **ISO/IEC 7816-4
-//! (Type A / Type B)**, and **PC/SC Part 3 Type A memory tags (NTAG / MIFARE)**.
+//! embedded targets, supporting **NFC-A / NFC-B / NFC-F / NFC-V** (**ISO/IEC 14443 Type A & B**,
+//! **JIS X 6319-4:2026 / FeliCa**, **ISO/IEC 15693**) and **NFC Forum Type 1–5 NDEF tags**.
 //!
 //! ## Workspace Crates
 //! - [`core`] (`nfctap-core`): `#![no_std]` (`alloc`/`std` optional) Pure Rust protocol layer
@@ -70,16 +70,16 @@ pub use nfctap_pcsc as pcsc;
 
 pub use nfctap_core::{
     CoreError, ErrorBlockLocation, Iso7816StatusError, StatusCodeKind, StatusFlagError, atr,
-    iso7816, type_a, type_f,
+    iso7816, type_a, type_f, type5,
 };
 #[cfg(feature = "tokio")]
 pub use nfctap_pcsc::AsyncWatcher;
 #[cfg(feature = "pcsc")]
 pub use nfctap_pcsc::{
     ActiveTypeFStrategy, Card, CardEvent, CardOptions, DEFAULT_POST_SESSION_GRACE,
-    DEFAULT_SERVICE_RECOVERY_INTERVAL, PcscError as Error, PcscIso7816Card, PcscTypeAMemoryCard,
-    PcscTypeFCard, ShareMode, TypeFSession, TypeFTransportMode, Watcher, WatcherOptions,
-    connect_reader, list_readers,
+    DEFAULT_SERVICE_RECOVERY_INTERVAL, PcscError as Error, PcscIso7816Card, PcscType5Card,
+    PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession, TypeFTransportMode, Watcher,
+    WatcherOptions, connect_reader, list_readers,
 };
 
 /// Commonly used types and functions for `nfctap` applications.
@@ -110,12 +110,15 @@ pub mod prelude {
         AttrResponse, DEFAULT_READ_CHUNK_SIZE, SecureTypeFCard, TneOptions, TypeFCard,
         TypeFTransportAdapter,
     };
+    #[cfg(feature = "alloc")]
+    pub use nfctap_core::type5::Type5Card;
+    pub use nfctap_core::type5::{RawType5Card, Type5BlockOrder, Type5CapabilityContainer};
     #[cfg(feature = "tokio")]
     pub use nfctap_pcsc::AsyncWatcher;
     #[cfg(feature = "pcsc")]
     pub use nfctap_pcsc::{
         ActiveTypeFStrategy, Card, CardEvent, CardOptions, PcscError, PcscIso7816Card,
-        PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession, TypeFTransportMode, Watcher,
-        WatcherOptions, connect_reader, list_readers,
+        PcscType5Card, PcscTypeAMemoryCard, PcscTypeFCard, ShareMode, TypeFSession,
+        TypeFTransportMode, Watcher, WatcherOptions, connect_reader, list_readers,
     };
 }
