@@ -50,7 +50,7 @@ pub(crate) mod watcher_state;
 #[cfg(feature = "tokio")]
 pub use async_watcher::AsyncWatcher;
 pub use card::{
-    Card, PcscApduTransport, PcscIso7816Card, PcscTypeAMemoryCard, PcscTypeFCard,
+    Card, PcscApduTransport, PcscIso7816Card, PcscType5Card, PcscTypeAMemoryCard, PcscTypeFCard,
     PcscTypeFTransport, TypeFSession, connect_reader, list_readers,
 };
 pub use error::PcscError;

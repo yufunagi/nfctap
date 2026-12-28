@@ -518,6 +518,47 @@ impl<T: TypeFTransport> TypeFCard<T> {
         self.write_raw(&[svc], &[BlockElement::new(0, block)], &[payload])
     }
 
+    /// Reads an NFC Forum Type 3 Tag (FeliCa Lite-S) NDEF message from System `0x12FC`,
+    /// Service `0x000B`.
+    ///
+    /// Polls System `0x12FC`, parses the 16-byte Attribute Information Block (block 0) to
+    /// obtain `Ln` (NDEF length), and reads the required data blocks via [`Self::read_blocks`].
+    ///
+    /// # Errors
+    /// Returns [`TypeFError`] if polling, block reading, or AIB validation fails.
+    pub fn read_type3_ndef(&mut self) -> Result<Vec<u8>, TypeFError<T::Error>> {
+        const SYSTEM_NDEF_TYPE3: SystemCode = SystemCode::new(0x12FC);
+        const SERVICE_NDEF_READ: u16 = 0x000B;
+        const MAX_TYPE3_NDEF_LEN: usize = 32_768;
+
+        self.poll(SYSTEM_NDEF_TYPE3, RequestCode::None, TimeSlot::Slots1)?;
+        let aib_blocks = self.read_blocks(SERVICE_NDEF_READ, &[0])?;
+        let aib = aib_blocks.first().ok_or(CoreError::InvalidFrameLength {
+            expected: 16,
+            actual: 0,
+        })?;
+        let nlen =
+            ((usize::from(aib[11])) << 16) | ((usize::from(aib[12])) << 8) | usize::from(aib[13]);
+        if nlen == 0 {
+            return Ok(Vec::new());
+        }
+        if nlen > MAX_TYPE3_NDEF_LEN {
+            return Err(CoreError::InvalidParameter(
+                "Type 3 NDEF length exceeds safe limit (32768 B)",
+            )
+            .into());
+        }
+        let block_count = nlen.div_ceil(16);
+        let indices: Vec<u16> = (1..=(block_count as u16)).collect();
+        let data_blocks = self.read_blocks(SERVICE_NDEF_READ, &indices)?;
+        let mut raw = Vec::with_capacity(nlen);
+        for blk in &data_blocks {
+            raw.extend_from_slice(blk);
+        }
+        raw.truncate(nlen);
+        Ok(raw)
+    }
+
     /// Applies a cashback (add) of `amount` to a purse block within the previous decrement (Section 9.5.4.4).
     ///
     /// Automatically sets the cashback access mode (`0b001`) on the block element.

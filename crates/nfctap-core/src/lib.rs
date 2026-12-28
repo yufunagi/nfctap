@@ -55,6 +55,7 @@ extern crate std;
 pub mod atr;
 pub mod error;
 pub mod iso7816;
+pub mod type5;
 pub mod type_a;
 pub mod type_f;
 

@@ -958,3 +958,81 @@ fn request_system_code_decodes_multiple_systems_be() {
     assert_eq!(systems, vec![SystemCode(0x0003), SystemCode(0xFE00)]);
     card.into_inner().assert_drained();
 }
+
+#[test]
+fn type3_felica_lite_ndef_read() {
+    let picc_id = PiccId([0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]);
+    let pmm = [0x01, 0x20, 0x22, 0x04, 0x27, 0x67, 0x4E, 0xFF];
+    let ndef_payload = b"\xD1\x01\x0B\x55\x04nfctap.dev";
+    let mut aib = [0u8; 16];
+    aib[0] = 0x10;
+    aib[13] = ndef_payload.len() as u8;
+    let mut blk1 = [0u8; 16];
+    blk1[..ndef_payload.len()].copy_from_slice(ndef_payload);
+
+    let mut transport = MockTypeFTransport::new();
+    // 1. Poll System 0x12FC
+    let mut poll_rsp = vec![0x01];
+    poll_rsp.extend_from_slice(&picc_id.0);
+    poll_rsp.extend_from_slice(&pmm);
+    transport.expect(
+        &with_len(&[0x00, 0x12, 0xFC, 0x00, 0x00]),
+        &with_len(&poll_rsp),
+    );
+    // 2. Read AIB (Service 0x000B -> LE 0B 00, Block 0 -> 80 00)
+    let mut aib_rsp = vec![0x07];
+    aib_rsp.extend_from_slice(&picc_id.0);
+    aib_rsp.extend_from_slice(&[0x00, 0x00, 0x01]);
+    aib_rsp.extend_from_slice(&aib);
+    transport.expect(
+        &with_len(&[
+            0x06, 0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x0B, 0x00, 0x01, 0x80,
+            0x00,
+        ]),
+        &with_len(&aib_rsp),
+    );
+    // 3. Read Block 1
+    let mut data_rsp = vec![0x07];
+    data_rsp.extend_from_slice(&picc_id.0);
+    data_rsp.extend_from_slice(&[0x00, 0x00, 0x01]);
+    data_rsp.extend_from_slice(&blk1);
+    transport.expect(
+        &with_len(&[
+            0x06, 0x01, 0x2E, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0x01, 0x0B, 0x00, 0x01, 0x80,
+            0x01,
+        ]),
+        &with_len(&data_rsp),
+    );
+
+    let mut card = TypeFCard::new(transport);
+    let ndef = card.read_type3_ndef().unwrap();
+    assert_eq!(ndef, ndef_payload);
+    card.into_inner().assert_drained();
+}
+
+#[test]
+fn type5_iso15693_atr_classification() {
+    // Sony RC-S300 NXP ICODE SLIX ATR (SS=0x0C, NN=0x003D)
+    let atr_sony = [
+        0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x0C, 0x00, 0x3D,
+        0x00, 0x00, 0x00, 0x00, 0x59,
+    ];
+    let info = parse_atr(&atr_sony);
+    assert_eq!(info.kind, CardKind::Type5);
+    assert_eq!(
+        info.storage_card,
+        Some(StorageCardType::Iso15693 { card_name: 0x003D })
+    );
+
+    // PC/SC Part 3 standard ISO 15693 Part 3 ATR (SS=0x0B)
+    let atr_std = [
+        0x3B, 0x8F, 0x80, 0x01, 0x80, 0x4F, 0x0C, 0xA0, 0x00, 0x00, 0x03, 0x06, 0x0B, 0x00, 0x14,
+        0x00, 0x00, 0x00, 0x00, 0x70,
+    ];
+    let info_std = parse_atr(&atr_std);
+    assert_eq!(info_std.kind, CardKind::Type5);
+    assert_eq!(
+        info_std.storage_card,
+        Some(StorageCardType::Iso15693 { card_name: 0x0014 })
+    );
+}

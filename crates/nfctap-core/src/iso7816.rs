@@ -27,6 +27,20 @@ pub const SW1_WRONG_LE: u8 = 0x6C;
 /// Status word indicating normal completion (`90 00`).
 pub const SW_OK: [u8; 2] = [0x90, 0x00];
 
+/// NFC Forum Type 4 Tag NDEF Application AID (`D2 76 00 00 85 01 01`).
+pub const AID_NDEF_TYPE4: &[u8] = &[0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01];
+/// NFC Forum Type 4 Tag Capability Container EF identifier (`0xE103`).
+pub const EF_TYPE4_CC: u16 = 0xE103;
+/// Default NFC Forum Type 4 Tag NDEF EF identifier (`0xE104`).
+pub const EF_TYPE4_NDEF_DEFAULT: u16 = 0xE104;
+
+/// MIFARE DESFire native-wrapped APDU class byte (`0x90`).
+pub const CLA_DESFIRE: u8 = 0x90;
+/// MIFARE DESFire `AdditionalFrame` instruction (`0xAF`).
+pub const INS_DESFIRE_ADDITIONAL_FRAME: u8 = 0xAF;
+/// MIFARE DESFire native-wrapped response SW1 (`0x91`).
+pub const SW1_DESFIRE: u8 = 0x91;
+
 const MAX_GET_RESPONSE_ROUNDS: u8 = 64;
 #[cfg(feature = "alloc")]
 const MAX_READ_BINARY_CAPACITY: usize = 0x8000;
@@ -780,5 +794,203 @@ impl<T: ApduTransport> Iso7816Card<T> {
             ))) => Ok(PinStatus::RetriesLeft(retries_left)),
             Err(e) => Err(e),
         }
+    }
+
+    /// Sends a MIFARE DESFire native-wrapped APDU (`90 <ins> 00 00 [Lc <data>] 00`) and
+    /// automatically chains `91 AF` (`AdditionalFrame`) responses until `91 00` (`OPERATION_OK`).
+    ///
+    /// Useful for commands such as `GetVersion` (`0x60`) and `GetApplicationIDs` (`0x6A`).
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] on non-`91 00` status word, excessive chaining, or transport failure.
+    pub fn transmit_desfire(
+        &mut self,
+        ins: u8,
+        data: &[u8],
+    ) -> Result<Vec<u8>, ApduError<T::Error>> {
+        let mut cmd = CommandApdu::new(CLA_DESFIRE, ins, 0x00, 0x00).with_le(0);
+        if !data.is_empty() {
+            cmd = cmd.with_data(data);
+        }
+        let raw = self.transmit_raw(&cmd.to_vec()?)?;
+        let parsed = ResponseApduRef::parse(&raw)?;
+        let mut acc = Vec::from(parsed.data);
+        let mut sw1 = parsed.sw1;
+        let mut sw2 = parsed.sw2;
+
+        let mut rounds = 0u8;
+        while sw1 == SW1_DESFIRE && sw2 == INS_DESFIRE_ADDITIONAL_FRAME {
+            rounds = rounds.saturating_add(1);
+            if rounds > MAX_GET_RESPONSE_ROUNDS {
+                return Err(CoreError::ResponseChainingExceeded {
+                    max_rounds: MAX_GET_RESPONSE_ROUNDS,
+                }
+                .into());
+            }
+            let next_cmd =
+                CommandApdu::new(CLA_DESFIRE, INS_DESFIRE_ADDITIONAL_FRAME, 0x00, 0x00).with_le(0);
+            let more = self.transmit_raw(&next_cmd.to_vec()?)?;
+            let more_parsed = ResponseApduRef::parse(&more)?;
+            acc.extend_from_slice(more_parsed.data);
+            sw1 = more_parsed.sw1;
+            sw2 = more_parsed.sw2;
+        }
+
+        if sw1 == SW1_DESFIRE && sw2 == 0x00 {
+            return Ok(acc);
+        }
+        Err(CoreError::Iso7816Status(
+            Iso7816StatusError::from_sw(sw1, sw2).unwrap_or(Iso7816StatusError::Other { sw1, sw2 }),
+        )
+        .into())
+    }
+
+    /// Reads an NFC Forum Type 4 Tag NDEF message over ISO/IEC 7816-4.
+    ///
+    /// Selects the NDEF application (`D2 76 00 00 85 01 01`), reads the Capability Container
+    /// (`EF E103`) to locate the NDEF File ID (default `0xE104`), and returns the NDEF payload.
+    /// Automatically tries both `P1=0x00` (NFC Forum Type 4 v2.0) and `P1=0x02` (`SELECT EF`)
+    /// for broad tag and Android HCE compatibility.
+    ///
+    /// # Errors
+    /// Returns [`ApduError`] if selection, CC parsing, or `READ BINARY` fails.
+    pub fn read_type4_ndef(&mut self) -> Result<Vec<u8>, ApduError<T::Error>> {
+        self.select_aid_with_fci(AID_NDEF_TYPE4)?;
+        self.select_ef_compat(EF_TYPE4_CC)?;
+        let cc = self.read_binary(0, 15)?;
+        let ndef_fid = parse_type4_cc_ndef_fid(&cc).unwrap_or(EF_TYPE4_NDEF_DEFAULT);
+        self.select_ef_compat(ndef_fid)?;
+        let hdr = self.read_binary(0, 2)?;
+        if hdr.len() < 2 {
+            return Err(CoreError::InvalidFrameLength {
+                expected: 2,
+                actual: hdr.len(),
+            }
+            .into());
+        }
+        let nlen = usize::from(u16::from_be_bytes([hdr[0], hdr[1]]));
+        if nlen == 0 {
+            return Ok(Vec::new());
+        }
+        if nlen > MAX_READ_BINARY_CAPACITY {
+            return Err(CoreError::InvalidParameter(
+                "Type 4 NDEF length exceeds safe limit (32768 B)",
+            )
+            .into());
+        }
+        self.read_binary(2, nlen)
+    }
+
+    /// Selects an EF by 2-byte FID, trying `00 A4 00 0C` (Type 4 v2.0) first and falling back
+    /// to `00 A4 02 0C` if the card rejects `P1=0x00`.
+    fn select_ef_compat(&mut self, ef_id: u16) -> Result<(), ApduError<T::Error>> {
+        let fid = ef_id.to_be_bytes();
+        let cmd_p1_00 = CommandApdu::new(CLA_ISO7816, INS_SELECT, 0x00, 0x0C).with_data(&fid);
+        if self.transmit(&cmd_p1_00).is_ok() {
+            return Ok(());
+        }
+        self.select_ef(ef_id)
+    }
+}
+
+/// Extracts the 2-byte NDEF File ID from TLV tag `0x04` inside an NFC Forum Type 4 CC file.
+#[cfg(feature = "alloc")]
+fn parse_type4_cc_ndef_fid(cc: &[u8]) -> Option<u16> {
+    if cc.len() < 7 {
+        return None;
+    }
+    let mut i = 7;
+    while i + 2 <= cc.len() {
+        let tag = cc[i];
+        let len = usize::from(cc[i + 1]);
+        i += 2;
+        if i + len > cc.len() {
+            break;
+        }
+        if tag == 0x04 && len >= 6 {
+            return Some(u16::from_be_bytes([cc[i], cc[i + 1]]));
+        }
+        i += len;
+    }
+    None
+}
+
+#[cfg(all(test, feature = "alloc"))]
+mod tests {
+    use super::*;
+    use alloc::vec;
+
+    struct MockIsoCard {
+        selected_ef: u16,
+        cc: Vec<u8>,
+        ndef_file: Vec<u8>,
+        desfire_step: usize,
+    }
+
+    impl ApduTransport for MockIsoCard {
+        type Error = &'static str;
+
+        fn transmit_apdu(&mut self, apdu: &[u8]) -> Result<Vec<u8>, Self::Error> {
+            // DESFire GetVersion (90 60) + 2x AdditionalFrame (90 AF)
+            if apdu.starts_with(&[0x90, 0x60]) {
+                self.desfire_step = 1;
+                return Ok(vec![0x04, 0x01, 0x01, 0x01, 0x00, 0x18, 0x05, 0x91, 0xAF]);
+            }
+            if apdu.starts_with(&[0x90, 0xAF]) {
+                self.desfire_step += 1;
+                return if self.desfire_step == 2 {
+                    Ok(vec![0x04, 0x01, 0x01, 0x01, 0x04, 0x18, 0x05, 0x91, 0xAF])
+                } else {
+                    Ok(vec![0x04, 0xAA, 0xBB, 0xCC, 0x91, 0x00])
+                };
+            }
+            // SELECT AID
+            if apdu.starts_with(&[0x00, 0xA4, 0x04]) {
+                return Ok(vec![0x90, 0x00]);
+            }
+            // SELECT EF
+            if apdu.starts_with(&[0x00, 0xA4, 0x02]) && apdu.len() >= 7 {
+                self.selected_ef = u16::from_be_bytes([apdu[5], apdu[6]]);
+                return Ok(vec![0x90, 0x00]);
+            }
+            // READ BINARY
+            if apdu.starts_with(&[0x00, 0xB0]) && apdu.len() >= 5 {
+                let off = usize::from(u16::from_be_bytes([apdu[2], apdu[3]]));
+                let le = usize::from(apdu[4]);
+                let src = if self.selected_ef == EF_TYPE4_CC {
+                    &self.cc
+                } else {
+                    &self.ndef_file
+                };
+                let end = (off + le).min(src.len());
+                let mut rsp = src[off..end].to_vec();
+                rsp.extend_from_slice(&[0x90, 0x00]);
+                return Ok(rsp);
+            }
+            Ok(vec![0x6A, 0x82])
+        }
+    }
+
+    #[test]
+    fn desfire_chaining_and_type4_ndef_read() {
+        let payload = b"\xD1\x01\x0B\x55\x04nfctap.dev";
+        let mut ndef_file = (payload.len() as u16).to_be_bytes().to_vec();
+        ndef_file.extend_from_slice(payload);
+        let cc = vec![
+            0x00, 0x0F, 0x20, 0x00, 0xFF, 0x00, 0xFF, 0x04, 0x06, 0xE1, 0x04, 0x01, 0x00, 0x00,
+            0x00,
+        ];
+        let mut iso = Iso7816Card::new(MockIsoCard {
+            selected_ef: 0,
+            cc,
+            ndef_file,
+            desfire_step: 0,
+        });
+
+        let ver = iso.transmit_desfire(0x60, &[]).unwrap();
+        assert_eq!(ver.len(), 18);
+
+        let ndef = iso.read_type4_ndef().unwrap();
+        assert_eq!(ndef, payload);
     }
 }
