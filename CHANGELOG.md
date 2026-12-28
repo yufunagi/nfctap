@@ -2,6 +2,20 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **ISO/IEC 15693 (NFC Forum Type 5) support (`nfctap-core`, `nfctap-pcsc`, `nfctap`)**:
+  - Added `CardKind::Type5`, `StorageCardType::Iso15693 { card_name }`, `PcscType5Card`, and `Card::Type5` for PC/SC Part 3 standard bytes `0x0B` / `0x0C` (e.g. NXP ICODE SLIX, ST25TV).
+  - Added `Type5Card` and zero-allocation `RawType5Card` (`uid`, `read_block`, `write_block`, `read_cc` for 4-byte / 8-byte Capability Containers, `read_ndef`, `write_ndef`) with automatic `Type5BlockOrder` (`P1BlockP2Zero` / `P1ZeroP2Block`) detection for Sony RC-S300 and other PC/SC readers.
+- **NFC Forum Type 1 / Type 3 / Type 4 NDEF & MIFARE DESFire helpers (`nfctap-core`)**:
+  - `TypeAMemoryCard::read_type1_ndef` for Topaz / Jewel (Type 1) tags.
+  - `TypeFCard::read_type3_ndef` for FeliCa Lite-S (`0x12FC` / `0x000B`).
+  - `Iso7816Card::read_type4_ndef` with `SELECT EF` `P1=0x00` / `P1=0x02` fallback.
+  - `Iso7816Card::transmit_desfire` for native-wrapped `90 <INS>` commands with automatic `91 AF` frame chaining.
+- **Tests**:
+  - Added `vsmartcard-vpcd` E2E tests covering Type 1, Type 3, Type 4 / DESFire `91 AF`, and Type 5 (Sony RC-S300 dialect) in `crates/nfctap-pcsc/tests/vpcd_e2e.rs`.
+
 ## [0.2.2] - 2026-12-10
 
 ### Changed

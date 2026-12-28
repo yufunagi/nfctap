@@ -7,19 +7,20 @@
 
 [日本語版 README](./README.ja.md)
 
-Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 7816-4 (Type A / Type B), PC/SC Type A memory tags (NTAG / MIFARE), and JIS X 6319-4:2026 (Type F / FeliCa).
+Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 7816-4 (Type A / Type B), PC/SC Type A memory tags (NTAG / MIFARE / Topaz), JIS X 6319-4:2026 (Type F / FeliCa), and ISO/IEC 15693 (Type 5 / ICODE).
 
 ## Scope
 
-- PC/SC Part 3 ATR classification (`Card::TypeAMemory`, `Card::Iso7816`, `Card::TypeF`)
+- PC/SC Part 3 ATR classification (`Card::TypeAMemory`, `Card::Iso7816`, `Card::TypeF`, `Card::Type5`)
 - Blocking (`Watcher`) and `tokio` async (`AsyncWatcher` / `futures_core::Stream`) multi-reader event monitoring
-- PC/SC Part 3 Type A memory tags (NTAG213 / 215 / 216, MIFARE Ultralight / Classic): `FF CA` (UID/ATS), `FF B0` (read), `FF D6` (write), `FF 82` (load key), `FF 86` (authenticate), automatic NTAG213/215/216 Capability Container capacity detection (`read_cc`), and Type 2 Tag NDEF TLV read/write (`read_ndef` / `write_ndef`)
-- Zero-allocation `#![no_std]` (no-`alloc`) high-level card APIs in `nfctap-core`: `RawTypeFCard`, `RawIso7816Card`, and `RawTypeAMemoryCard` over caller-provided scratch buffers (`RawTypeFTransport` / `RawApduTransport`)
-- ISO/IEC 7816-4 (Type A / Type B): `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange with automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining
+- PC/SC Part 3 Type A memory tags (NTAG213 / 215 / 216, MIFARE Ultralight / Classic, Topaz / Jewel): `FF CA` (UID/ATS), `FF B0` (read), `FF D6` (write), `FF 82` (load key), `FF 86` (authenticate), automatic NTAG213/215/216 Capability Container capacity detection (`read_cc`), Type 2 Tag NDEF TLV read/write (`read_ndef` / `write_ndef`), and Type 1 Tag NDEF read (`read_type1_ndef`)
+- ISO/IEC 15693 (Type 5 / ICODE SLIX / ST25TV): `FF CA` (UID), `FF B0` (read), `FF D6` (write), 4-byte / 8-byte Capability Container parsing (`read_cc`), Type 5 NDEF TLV read/write (`read_ndef` / `write_ndef`), and automatic P1/P2 block-order detection (`P1BlockP2Zero` / `P1ZeroP2Block`)
+- Zero-allocation `#![no_std]` (no-`alloc`) high-level card APIs in `nfctap-core`: `RawTypeFCard`, `RawIso7816Card`, `RawTypeAMemoryCard`, and `RawType5Card` over caller-provided scratch buffers (`RawTypeFTransport` / `RawApduTransport`)
+- ISO/IEC 7816-4 (Type A / Type B): `SELECT` (AID / EF), `READ BINARY`, `GET DATA`, `VERIFY`, raw APDU exchange with automatic `6C XX` retry and `61 XX` `GET RESPONSE` chaining, Type 4 Tag NDEF read (`read_type4_ndef`), and MIFARE DESFire native-wrapped `91 AF` chaining (`transmit_desfire`)
 - JIS X 6319-4:2026 (Type F / FeliCa):
   - Polling and control: `REQ`, `WUP`, `HLT`, `ATTR`
   - Discovery and mode queries: `RequestService`, `RequestResponse`, `SearchServiceCode` (`0x0A`), `RequestSystemCode` (`0x0C`)
-  - Plaintext read/write (`read`, `read_blocks` with automatic chunking, `write`) and purse operations (`read_purse`, `decrement`, `cashback`)
+  - Plaintext read/write (`read`, `read_blocks` with automatic chunking, `write`), purse operations (`read_purse`, `decrement`, `cashback`), and Type 3 Tag NDEF read (`read_type3_ndef`)
   - Mutual authentication and encrypted channel via external `CipherProvider` trait (legacy Mode 2 and AES-128 Mode 2 New)
   - Annex G proximity verification (TNE), using the fixed 65,535 µs timeout for `TNE_NonceExchange`
   - 2-byte / 3-byte little-endian block element encoding, response timeout calculation from the Response Time Descriptor, and Status Flag 1/2 error types
@@ -28,9 +29,10 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 - **Hardware-verified**: Sony FeliCa Port/PaSoRi 4.0 (**RC-S300**) on Windows and Linux (`pcscd` / `libccid`)
 - **E2E-verified via `vsmartcard-vpcd`**:
-  - Type F (FeliCa) over ACS ACR122U / PN532 pseudo-APDU (`FF 00 ... D4 42`) automatic fallback
-  - Standard PC/SC Part 3 storage card reads (Type A memory: NTAG / MIFARE Ultralight)
-  - ISO/IEC 7816-4 Type 4 NDEF Tag reads
+  - Type F (FeliCa) over ACS ACR122U / PN532 pseudo-APDU (`FF 00 ... D4 42`) automatic fallback and Type 3 NDEF (FeliCa Lite-S) reads
+  - Standard PC/SC Part 3 storage card reads (Type 1 Topaz / Jewel, Type 2 NTAG / MIFARE Ultralight)
+  - ISO/IEC 7816-4 Type 4 NDEF Tag reads and MIFARE DESFire (`91 AF`) chaining
+  - ISO/IEC 15693 Type 5 NDEF read/write (Sony RC-S300 P1/P2 dialect)
 - **Other PC/SC readers**: Supports standard PC/SC 2.01 Transparent Session (`FF C2`) CCID readers (such as ACS ACR1252U and Identiv uTrust 3700 F) and automatic fallback to Sony PaSoRi passthrough APDU (`FF FE`) when `FF C2` is rejected.
 
 ## Workspace Crates
@@ -45,7 +47,7 @@ Rust library for NFC and contactless smart cards over PC/SC, supporting ISO/IEC 
 
 | Feature | Default | Implies | Description |
 |---|---|---|---|
-| `alloc` | Via `std` | `nfctap-core/alloc` | Owned `nfctap-core` card handles (`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`) |
+| `alloc` | Via `std` | `nfctap-core/alloc` | Owned `nfctap-core` card handles (`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`, `Type5Card`) |
 | `std` | Enabled | `alloc`, `nfctap-core/std` | Standard library support for `nfctap-core` |
 | `pcsc` | Enabled | `std`, `dep:nfctap-pcsc` | OS PC/SC transport and blocking `Watcher` |
 | `tokio` | Enabled | `pcsc`, `nfctap-pcsc/tokio` | Async `AsyncWatcher` (`tokio` + `futures_core::Stream`) |

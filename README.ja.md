@@ -7,32 +7,35 @@
 
 [English README](./README.md)
 
-PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A / Type B）、および PC/SC Type A メモリタグ（NTAG / MIFARE）を扱う Rust ライブラリです。
+PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A / Type B）、PC/SC Type A メモリタグ（NTAG / MIFARE / Topaz）、および ISO/IEC 15693（Type 5 / ICODE）を扱う Rust ライブラリです。
 
 ## 対応範囲
 
 - JIS X 6319-4:2026（Type F / FeliCa）
   - 捕捉・制御: `REQ`, `WUP`, `HLT`, `ATTR`
   - サービス・システム確認: `RequestService`, `RequestResponse`, `SearchServiceCode`（`0x0A`）, `RequestSystemCode`（`0x0C`）
-  - 非暗号読み書き（`read`, 自動チャンク分割付き `read_blocks`, `write`）、加減算アクセス（`read_purse`, `decrement`, `cashback`）
+  - 非暗号読み書き（`read`, 自動チャンク分割付き `read_blocks`, `write`）、加減算アクセス（`read_purse`, `decrement`, `cashback`）、Type 3 Tag NDEF 読み取り（`read_type3_ndef`）
   - `CipherProvider` トレイトによる相互認証・暗号通信（従来 Mode 2 / AES-128 Mode 2 New）
   - 附属書 G リレー攻撃対策（TNE 法、`TNE_NonceExchange` は正誤票に従い固定 65,535 µs タイムアウト）
   - 2 バイト／3 バイト（LE）ブロックエレメント自動選択、応答時間記述子からのタイムアウト算出、ステータスフラグ 1・2 の型付きエラー
 - ISO/IEC 7816-4（Type A / Type B）
   - `SELECT`（AID / EF）、`READ BINARY`、`GET DATA`、`VERIFY`、生 APDU 送受信
   - `6C XX` 自動再送および `61 XX` `GET RESPONSE` 自動連結
-- PC/SC Part 3 Type A メモリタグ（NTAG213 / 215 / 216, MIFARE Ultralight / Classic）: `FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`、Capability Container による NTAG213/215/216 容量自動判別（`read_cc`）、および Type 2 Tag NDEF TLV 読み書き（`read_ndef` / `write_ndef`）
-- 完全 `#![no_std]`（非 `alloc`）ゼロアロケーション高レベル API（`nfctap-core`）: 呼び出し側スタックバッファ上で動作する `RawTypeFCard` / `RawIso7816Card` / `RawTypeAMemoryCard`（`RawTypeFTransport` / `RawApduTransport`）
-- PC/SC Part 3 ATR による自動判別（`Card::TypeF`, `Card::Iso7816`, `Card::TypeAMemory`）
+  - Type 4 Tag NDEF 読み取り（`read_type4_ndef`）、MIFARE DESFire `91 AF` 自動連結（`transmit_desfire`）
+- PC/SC Part 3 Type A メモリタグ（NTAG213 / 215 / 216, MIFARE Ultralight / Classic, Topaz / Jewel）: `FF CA`, `FF B0`, `FF D6`, `FF 82`, `FF 86`、Capability Container による NTAG213/215/216 容量自動判別（`read_cc`）、Type 2 Tag NDEF TLV 読み書き（`read_ndef` / `write_ndef`）、および Type 1 Tag NDEF 読み取り（`read_type1_ndef`）
+- ISO/IEC 15693（Type 5 / ICODE SLIX / ST25TV）: `FF CA`, `FF B0`, `FF D6`、4 バイト／8 バイト Capability Container 解析（`read_cc`）、Type 5 NDEF TLV 読み書き（`read_ndef` / `write_ndef`）、およびリーダーごとの P1/P2 ブロック番号順序の自動判別（`P1BlockP2Zero` / `P1ZeroP2Block`）
+- 完全 `#![no_std]`（非 `alloc`）ゼロアロケーション高レベル API（`nfctap-core`）: 呼び出し側スタックバッファ上で動作する `RawTypeFCard` / `RawIso7816Card` / `RawTypeAMemoryCard` / `RawType5Card`（`RawTypeFTransport` / `RawApduTransport`）
+- PC/SC Part 3 ATR による自動判別（`Card::TypeF`, `Card::Iso7816`, `Card::TypeAMemory`, `Card::Type5`）
 - 同期（`Watcher`）および `tokio` 非同期（`AsyncWatcher` / `futures_core::Stream`）の複数リーダー監視
 
 ## 対応リーダー
 
 - **実機検証済み**: Sony FeliCa Port/PaSoRi 4.0（**RC-S300**）— Windows および Linux（`pcscd` / `libccid`）
 - **仮想リーダー E2E 検証済み（`vsmartcard-vpcd`）**:
-  - ACS ACR122U / PN532 疑似 APDU（`FF 00 ... D4 42`）自動フォールバックによる Type F（FeliCa）通信
-  - 標準 PC/SC Part 3 ストレージカード読み出し（Type A メモリ: NTAG / MIFARE Ultralight）
-  - ISO/IEC 7816-4 Type 4 NDEF Tag 読み出し
+  - ACS ACR122U / PN532 疑似 APDU（`FF 00 ... D4 42`）自動フォールバックによる Type F（FeliCa）通信および Type 3 NDEF（FeliCa Lite-S）読み出し
+  - 標準 PC/SC Part 3 ストレージカード読み出し（Type 1 Topaz / Jewel、Type 2 NTAG / MIFARE Ultralight）
+  - ISO/IEC 7816-4 Type 4 NDEF Tag 読み出しおよび MIFARE DESFire（`91 AF`）連結
+  - ISO/IEC 15693 Type 5 NDEF 読み書き（Sony RC-S300 の P1/P2 順序）
 - **その他の PC/SC リーダー**: PC/SC 2.01 Transparent Session（`FF C2`）準拠の CCID リーダー（ACS ACR1252U、Identiv uTrust 3700 F 等）、および `FF C2` 非対応時の Sony PaSoRi 透過 APDU（`FF FE`）フォールバックに対応しています。
 
 ## クレート構成
@@ -47,7 +50,7 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 | フィーチャ | デフォルト | 依存展開 | 内容 |
 |---|---|---|---|
-| `alloc` | `std` 経由 | `nfctap-core/alloc` | ヒープ所有型ハンドル（`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`） |
+| `alloc` | `std` 経由 | `nfctap-core/alloc` | ヒープ所有型ハンドル（`TypeFCard`, `Iso7816Card`, `TypeAMemoryCard`, `Type5Card`） |
 | `std` | 有効 | `alloc`, `nfctap-core/std` | `nfctap-core` の標準ライブラリ対応 |
 | `pcsc` | 有効 | `std`, `dep:nfctap-pcsc` | OS PC/SC トランスポートおよび同期 `Watcher` |
 | `tokio` | 有効 | `pcsc`, `nfctap-pcsc/tokio` | 非同期 `AsyncWatcher`（`tokio` + `futures_core::Stream`） |
