@@ -131,6 +131,29 @@ async fn main() -> Result<(), nfctap::Error> {
                             Err(e) => eprintln!("  UID 取得失敗: {e}"),
                         }
                     }
+                    Card::Type5(mut tag) => {
+                        println!("  種別: Type 5 (ISO/IEC 15693)");
+                        match tag.uid() {
+                            Ok(uid) => println!("  UID: {:02X?}", uid),
+                            Err(e) => eprintln!("  UID 取得失敗: {e}"),
+                        }
+                        if let Ok(cc) = tag.read_cc() {
+                            println!(
+                                "  CC: {} B (writable={}, magic=0x{:02X})",
+                                cc.user_memory_bytes,
+                                cc.is_writable(),
+                                cc.magic
+                            );
+                        }
+                        if let Ok(ndef) = tag.read_ndef() {
+                            println!(
+                                "  NDEF ({} B, order={:?}): {:02X?}",
+                                ndef.len(),
+                                tag.active_block_order(),
+                                ndef
+                            );
+                        }
+                    }
                     Card::Iso7816(_iso) => {
                         println!("  種別: ISO/IEC 7816-4 (Type A / Type B T=CL)");
                     }

@@ -59,7 +59,7 @@ For pure `#![no_std]` zero-allocation embedded usage, set `default-features = fa
 
 ```toml
 [dependencies]
-nfctap = "0.2"
+nfctap = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 

@@ -1,6 +1,6 @@
 [package]
 name = "nfctap"
-description = "Cross-platform Rust library for NFC and contactless smart cards (JIS X 6319-4 / FeliCa, ISO/IEC 7816-4, and Type A memory tags) over PC/SC."
+description = "Cross-platform Rust library for NFC and contactless smart cards (JIS X 6319-4 / FeliCa, ISO/IEC 7816-4, Type A memory, and ISO/IEC 15693 / Type 5) over PC/SC."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

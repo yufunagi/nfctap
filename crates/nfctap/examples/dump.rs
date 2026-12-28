@@ -85,6 +85,7 @@ async fn main() -> Result<(), nfctap::Error> {
 
                 match card {
                     Card::TypeAMemory(mut mem) => dump_type_a(&mut mem),
+                    Card::Type5(mut tag) => dump_type5(&mut tag),
                     Card::TypeF(mut fcard) => dump_type_f(&mut fcard),
                     Card::Iso7816(mut iso) => dump_iso7816(&mut iso),
                     _ => println!("  Unsupported card type."),
@@ -98,6 +99,34 @@ async fn main() -> Result<(), nfctap::Error> {
     watcher.shutdown().await;
     println!("\nExited cleanly.");
     Ok(())
+}
+
+/// Dumps an ISO/IEC 15693 (NFC Forum Type 5) tag's UID, CC, blocks, and NDEF payload.
+fn dump_type5(tag: &mut PcscType5Card) {
+    match tag.uid() {
+        Ok(uid) => println!("  UID:  {}", format_hex(&uid)),
+        Err(e) => eprintln!("  UID read failed: {e}"),
+    }
+    match tag.read_cc() {
+        Ok(cc) => println!(
+            "  CC:   {} bytes user memory (cc_len={}, writable={}, magic=0x{:02X})",
+            cc.user_memory_bytes,
+            cc.cc_len,
+            cc.is_writable(),
+            cc.magic
+        ),
+        Err(e) => eprintln!("  CC read failed: {e}"),
+    }
+    match tag.read_ndef() {
+        Ok(ndef) => println!(
+            "  NDEF: {} bytes (order={:?}): {}  |{}|",
+            ndef.len(),
+            tag.active_block_order(),
+            format_hex(&ndef),
+            format_ascii(&ndef)
+        ),
+        Err(e) => eprintln!("  NDEF read failed: {e}"),
+    }
 }
 
 /// Dumps all readable 4-byte pages of a Type A memory tag (NTAG / MIFARE Ultralight) from page 0x00.

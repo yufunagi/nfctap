@@ -2,7 +2,7 @@
 
 All notable changes to `nfctap` (`nfctap-core`, `nfctap-pcsc`, `nfctap`) are documented in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-28
 
 ### Added
 - **ISO/IEC 15693 (NFC Forum Type 5) support (`nfctap-core`, `nfctap-pcsc`, `nfctap`)**:

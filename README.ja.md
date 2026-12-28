@@ -62,7 +62,7 @@ PC/SC 経由で JIS X 6319-4:2026（Type F / FeliCa）、ISO/IEC 7816-4（Type A
 
 ```toml
 [dependencies]
-nfctap = "0.2"
+nfctap = "0.3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 

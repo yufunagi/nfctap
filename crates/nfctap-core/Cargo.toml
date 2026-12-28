@@ -1,6 +1,6 @@
 [package]
 name = "nfctap-core"
-description = "no_std protocol encoder/decoder and typed card abstractions for JIS X 6319-4 (FeliCa) and ISO/IEC 7816-4."
+description = "no_std protocol encoder/decoder and typed card abstractions for JIS X 6319-4 (FeliCa), ISO/IEC 7816-4, Type A memory, and ISO/IEC 15693 (Type 5)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
